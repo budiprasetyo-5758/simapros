@@ -82,17 +82,50 @@ async function getAccessToken(
   return tokenData.access_token;
 }
 
-// Helper to run async tasks in controlled batches (prevents Google API 429 Rate Limit & Edge Function Timeout)
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Google returns 403 rateLimitExceeded for bursts, not only 429.
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit,
+  attempts = 4,
+): Promise<Response> {
+  let res = await fetch(url, init);
+  for (let i = 1; i < attempts; i++) {
+    let reason = "";
+    if (res.status === 403) {
+      try {
+        const body = JSON.parse(await res.clone().text());
+        reason = body?.error?.errors?.[0]?.reason ?? "";
+      } catch {
+        // Non-JSON response; do not retry.
+      }
+    }
+    const retryable = res.status === 429 || res.status >= 500 ||
+      reason === "rateLimitExceeded" || reason === "userRateLimitExceeded" ||
+      reason === "quotaExceeded";
+    if (!retryable) break;
+    await sleep(1000 * 2 ** (i - 1));
+    res = await fetch(url, init);
+  }
+  return res;
+}
+
+// Helper to run async tasks in controlled batches (prevents Google API rate limits & Edge Function Timeout)
 async function processInBatches<T, R>(
   items: T[],
   batchSize: number,
   fn: (item: T) => Promise<R>,
+  delayMs = 0,
 ): Promise<R[]> {
   const results: R[] = [];
   for (let i = 0; i < items.length; i += batchSize) {
     const batch = items.slice(i, i + batchSize);
     const batchResults = await Promise.all(batch.map(fn));
     results.push(...batchResults);
+    if (delayMs > 0 && i + batchSize < items.length) await sleep(delayMs);
   }
   return results;
 }
@@ -202,9 +235,9 @@ Deno.serve(async (req) => {
         pageToken = listData.nextPageToken;
       } while (pageToken);
 
-      // Delete orphaned events in parallel batches of 5
-      await processInBatches(orphanedEventIds, 5, async (eventId) => {
-        const delRes = await fetch(`${calendarApi}/${eventId}`, {
+      // Delete orphaned events in parallel batches of 3
+      await processInBatches(orphanedEventIds, 3, async (eventId) => {
+        const delRes = await fetchWithRetry(`${calendarApi}/${eventId}`, {
           method: "DELETE",
           headers: { Authorization: `Bearer ${accessToken}` },
         });
@@ -228,12 +261,13 @@ Deno.serve(async (req) => {
     }
 
     // ========================================================
-    // STEP 3: Upsert meetings in parallel batches of 5
+    // STEP 3: Upsert meetings in small batches with backoff
+    // Google rejects bursts with 403 rateLimitExceeded.
     // ========================================================
     let synced = 0;
     const syncErrors: string[] = [];
 
-    await processInBatches(validMeetings, 5, async (meeting) => {
+    await processInBatches(validMeetings, 3, async (meeting) => {
       try {
         let start, end;
 
@@ -277,7 +311,7 @@ Deno.serve(async (req) => {
         let res: Response;
         if (meeting.google_calendar_event_id) {
           // Update existing event directly
-          res = await fetch(
+          res = await fetchWithRetry(
             `${calendarApi}/${meeting.google_calendar_event_id}`,
             {
               method: "PUT",
@@ -291,7 +325,7 @@ Deno.serve(async (req) => {
 
           // If deleted manually on Google Calendar, recreate it
           if (res.status === 404 || res.status === 410) {
-            res = await fetch(calendarApi, {
+            res = await fetchWithRetry(calendarApi, {
               method: "POST",
               headers: {
                 Authorization: `Bearer ${accessToken}`,
@@ -302,7 +336,7 @@ Deno.serve(async (req) => {
           }
         } else {
           // Create new event
-          res = await fetch(calendarApi, {
+          res = await fetchWithRetry(calendarApi, {
             method: "POST",
             headers: {
               Authorization: `Bearer ${accessToken}`,
@@ -327,8 +361,18 @@ Deno.serve(async (req) => {
         } else {
           const errText = await res.text();
           console.error(`[sync-gcal] Failed "${meeting.title}":`, errText);
+          let reason = "";
+          try {
+            const parsed = JSON.parse(errText);
+            reason = parsed?.error?.errors?.[0]?.reason ||
+              parsed?.error?.message || "";
+          } catch {
+            // Non-JSON response; keep the status only.
+          }
           syncErrors.push(
-            `"${meeting.title}" (${meeting.meeting_date}): ${res.status}`,
+            `"${meeting.title}" (${meeting.meeting_date}): ${res.status}${
+              reason ? ` ${reason}` : ""
+            }`,
           );
         }
       } catch (e) {
@@ -337,7 +381,7 @@ Deno.serve(async (req) => {
           `"${meeting.title}": ${e instanceof Error ? e.message : String(e)}`,
         );
       }
-    });
+    }, 150);
 
     return new Response(
       JSON.stringify({
