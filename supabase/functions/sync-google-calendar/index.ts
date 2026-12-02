@@ -6,6 +6,41 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type",
 };
 
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+// The gateway only proves the caller sent a valid JWT (users get one, but so
+// does the public anon key), so the role has to be checked here.
+async function denyUnlessSuperAdmin(req: Request): Promise<Response | null> {
+  const token = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
+  if (!token) return json({ error: "Unauthorized" }, 401);
+
+  const admin = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+  );
+  const { data: { user }, error } = await admin.auth.getUser(token);
+  if (error || !user) return json({ error: "Unauthorized" }, 401);
+
+  const { data: roles, error: roleError } = await admin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", user.id)
+    .eq("role", "super_admin");
+  if (roleError) {
+    console.error("[sync-gcal] Role check failed:", roleError);
+    return json({ error: "Gagal memeriksa hak akses." }, 500);
+  }
+  if (!roles?.length) {
+    return json({ error: "Akses hanya untuk super admin." }, 403);
+  }
+  return null;
+}
+
 interface ServiceAccountKey {
   client_email: string;
   private_key: string;
@@ -134,6 +169,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  const denied = await denyUnlessSuperAdmin(req);
+  if (denied) return denied;
 
   // GET = return calendar URL
   if (req.method === "GET") {
