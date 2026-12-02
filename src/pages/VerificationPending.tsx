@@ -101,7 +101,7 @@ export default function VerificationPending() {
         <CardContent className="space-y-4">
           <div className="bg-muted/50 rounded-lg p-4 text-sm text-muted-foreground space-y-1">
             <p>📧 Periksa folder inbox dan spam di email Anda</p>
-            <p>⏳ Link verifikasi berlaku selama 24 jam</p>
+            <p>⏳ Link verifikasi hanya bisa dipakai sekali</p>
             <p>🔄 Setelah verifikasi, Anda bisa langsung login</p>
           </div>
 

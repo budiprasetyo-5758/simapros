@@ -23,6 +23,16 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+async function toInvokeError(error: unknown): Promise<Error> {
+  const context = (error as { context?: Response }).context;
+  const body = context ? await context.json().catch(() => null) : null;
+  return new Error(
+    typeof body?.error === 'string'
+      ? body.error
+      : error instanceof Error ? error.message : 'Gagal menghubungi server',
+  );
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -42,28 +52,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setTimeout(() => {
             fetchUserData(session.user.id);
           }, 0);
-
-          // Send welcome email for new Google OAuth users
-          if (event === 'SIGNED_IN' && session.user.app_metadata?.provider === 'google') {
-            const createdAt = new Date(session.user.created_at);
-            const now = new Date();
-            const diffSeconds = (now.getTime() - createdAt.getTime()) / 1000;
-            // If account was created less than 30 seconds ago, it's a new user
-            if (diffSeconds < 30) {
-              setTimeout(async () => {
-                try {
-                  await supabase.functions.invoke('send-welcome-email', {
-                    body: {
-                      email: session.user.email,
-                      name: session.user.user_metadata?.name || session.user.email,
-                    },
-                  });
-                } catch (e) {
-                  console.error('Failed to send welcome email:', e);
-                }
-              }, 0);
-            }
-          }
 
           // Sync profile email on user update (e.g. email change confirmed)
           if (event === 'USER_UPDATED' && session.user.email) {
@@ -158,15 +146,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signUp = async (email: string, password: string, name: string) => {
     try {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          emailRedirectTo: window.location.origin,
-          data: { name },
-        },
+      const { error } = await supabase.functions.invoke('send-welcome-email', {
+        body: { email, password, name },
       });
-      if (error) return { error: new Error(error.message) };
+      if (error) return { error: await toInvokeError(error) };
       return { error: null };
     } catch (error) {
       return { error: error instanceof Error ? error : new Error(String(error)) };
@@ -190,14 +173,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const resendVerification = async (email: string) => {
     try {
-      const { error } = await supabase.auth.resend({
-        type: 'signup',
-        email,
-        options: {
-          emailRedirectTo: window.location.origin,
-        },
+      const { error } = await supabase.functions.invoke('send-welcome-email', {
+        body: { email },
       });
-      if (error) return { error: new Error(error.message) };
+      if (error) return { error: await toInvokeError(error) };
       return { error: null };
     } catch (error) {
       return { error: error instanceof Error ? error : new Error(String(error)) };
