@@ -15,7 +15,9 @@ function json(body: unknown, status = 200): Response {
 
 // The gateway only proves the caller sent a valid JWT (users get one, but so
 // does the public anon key), so the role has to be checked here.
-async function denyUnlessSuperAdmin(req: Request): Promise<Response | null> {
+async function requireSuperAdmin(
+  req: Request,
+): Promise<Response | { email: string }> {
   const token = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return json({ error: "Unauthorized" }, 401);
 
@@ -38,7 +40,8 @@ async function denyUnlessSuperAdmin(req: Request): Promise<Response | null> {
   if (!roles?.length) {
     return json({ error: "Akses hanya untuk super admin." }, 403);
   }
-  return null;
+  if (!user.email) return json({ error: "Unauthorized" }, 401);
+  return { email: user.email };
 }
 
 interface ServiceAccountKey {
@@ -165,13 +168,62 @@ async function processInBatches<T, R>(
   return results;
 }
 
+// Reader access is enough to open the calendar; 409 means it is already shared.
+// Returns an empty string on success, otherwise the reason it failed.
+async function shareCalendarWith(
+  email: string,
+  calendarId: string,
+): Promise<string> {
+  const serviceAccountJson = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_KEY");
+  if (!serviceAccountJson) return "GOOGLE_SERVICE_ACCOUNT_KEY belum diisi";
+
+  try {
+    const accessToken = await getAccessToken(JSON.parse(serviceAccountJson));
+    const res = await fetchWithRetry(
+      `https://www.googleapis.com/calendar/v3/calendars/${
+        encodeURIComponent(calendarId)
+      }/acl`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          role: "reader",
+          scope: { type: "user", value: email },
+        }),
+      },
+    );
+    if (res.ok || res.status === 409) return "";
+    const detail = await res.text();
+    console.error("[sync-gcal] Share calendar failed:", res.status, detail);
+    return res.status === 403
+      ? "Service account belum punya izin mengatur akses kalender."
+      : `Gagal membagikan kalender (${res.status}).`;
+  } catch (e) {
+    console.error("[sync-gcal] Share calendar error:", e);
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
+// Needed by the calendar owner to give the service account access rights.
+function serviceAccountEmail(): string {
+  try {
+    return JSON.parse(Deno.env.get("GOOGLE_SERVICE_ACCOUNT_KEY") ?? "{}")
+      .client_email ?? "";
+  } catch {
+    return "";
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
-  const denied = await denyUnlessSuperAdmin(req);
-  if (denied) return denied;
+  const auth = await requireSuperAdmin(req);
+  if (auth instanceof Response) return auth;
 
   // GET = return calendar URL
   if (req.method === "GET") {
@@ -187,8 +239,17 @@ Deno.serve(async (req) => {
     }
     // Open in the normal Google Calendar UI; embed URLs only work for public calendars.
     const url = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(calendarId)}`;
-    return new Response(JSON.stringify({ url }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    // Grant the caller read access so the calendar opens without a manual share.
+    const shareError = await shareCalendarWith(auth.email, calendarId);
+    return json({
+      url,
+      calendarShared: !shareError,
+      ...(shareError
+        ? {
+          calendarShareError: shareError,
+          serviceAccountEmail: serviceAccountEmail(),
+        }
+        : {}),
     });
   }
 
