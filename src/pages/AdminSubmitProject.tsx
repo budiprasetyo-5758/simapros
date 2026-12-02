@@ -256,13 +256,13 @@ export default function AdminSubmitProject() {
             </div>
 
             <div className="flex flex-col gap-3 pt-4 sm:flex-row">
-              <Button type="button" variant="secondary" onClick={e => handleSubmit(e, true)} disabled={isSubmitting} className="h-12">
+              <Button type="button" onClick={e => handleSubmit(e, true)} disabled={isSubmitting} className="h-12 sm:flex-1">
                 Buat
               </Button>
               <Button type="submit" className="h-12 sm:flex-1" disabled={isSubmitting}>
                 {isSubmitting ? 'Menyimpan...' : 'Buat & Evaluasi'}
               </Button>
-              <Button type="button" variant="outline" onClick={() => navigate('/')} className="h-12 sm:ml-auto">
+              <Button type="button" variant="outline" onClick={() => navigate('/')} className="h-12">
                 Batal
               </Button>
             </div>
