@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { SimpleLayout } from "@/components/layout/SimpleLayout";
 import { StatsCard } from "@/components/dashboard/StatsCard";
-import { ProjectCard } from "@/components/dashboard/ProjectCard";
+import { ProjectCard, priorityConfig } from "@/components/dashboard/ProjectCard";
 import { useAuth } from "@/hooks/useAuth";
 import { useProjects } from "@/hooks/useProjects";
 import { useMasterProyek } from "@/hooks/useMasterProyek";
 import { useEditRequestCounts } from "@/hooks/useEditRequestCounts";
-import { FileText, FolderKanban, Calendar, TrendingUp, BarChart3, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, Share2, Link2, Copy, Check, X, Clock } from "lucide-react";
+import { FileText, FolderKanban, Calendar, TrendingUp, BarChart3, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, Share2, Link2, Copy, Check, X, Clock, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -99,6 +100,29 @@ const assessmentLaneRank = (project: Project) => {
 
 type DashboardSort = 'priority' | 'score_desc' | 'newest' | 'deadline';
 type ExecutorCardFilter = 'all' | 'deadline' | 'unfinished' | 'completed';
+const PAGE_SIZE = 8;
+
+function Pager({ page, totalPages, total, onChange }: { page: number; totalPages: number; total: number; onChange: (page: number) => void }) {
+  if (totalPages <= 1) return null;
+  return (
+    <div className="flex items-center justify-between pt-2">
+      <p className="text-sm text-muted-foreground">
+        Menampilkan {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} dari {total} proyek
+      </p>
+      <div className="flex items-center gap-2">
+        <Button variant="outline" size="sm" onClick={() => onChange(page - 1)} disabled={page === 1}>
+          Sebelumnya
+        </Button>
+        <span className="text-sm text-muted-foreground">
+          {page} / {totalPages}
+        </span>
+        <Button variant="outline" size="sm" onClick={() => onChange(page + 1)} disabled={page === totalPages}>
+          Berikutnya
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export default function Index() {
   const navigate = useNavigate();
@@ -116,6 +140,12 @@ export default function Index() {
   const [showAllOverdueTasks, setShowAllOverdueTasks] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityDecisionProject, setPriorityDecisionProject] = useState<Project | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+
+// kembali ke halaman 1 saat urutan, filter, atau pencarian berubah
+useEffect(() => {
+  setCurrentPage(1);
+}, [sortBy, picFilter, masterFilter, progressFilter, searchQuery, executorCardFilter]);
   const { toast } = useToast();
 
   // Share dashboard state
@@ -382,6 +412,12 @@ export default function Index() {
         return compareByPriority(a, b);
     }
   });
+    const totalPages = Math.max(1, Math.ceil(sortedActiveProjects.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedActiveProjects = sortedActiveProjects.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE
+  );
 
   // Get role-specific welcome message
   const getWelcomeMessage = () => {
@@ -494,6 +530,14 @@ export default function Index() {
       setExecutorCardFilter(filter);
       setProgressFilter('all');
     };
+
+    const remainingActiveProjects = remainingProjects;
+    const execTotalPages = Math.max(1, Math.ceil(remainingActiveProjects.length / PAGE_SIZE));
+    const execSafePage = Math.min(currentPage, execTotalPages);
+    const pagedRemainingActiveProjects = remainingActiveProjects.slice(
+      (execSafePage - 1) * PAGE_SIZE,
+      execSafePage * PAGE_SIZE
+    );
 
     return (
       <SimpleLayout>
@@ -775,18 +819,21 @@ export default function Index() {
 
           {/* All Active Projects */}
           {executorVisibleProjects.length > 0 ? (
-            remainingProjects.length > 0 && (
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                {remainingProjects.map((project) => (
-                  <ProjectCard
-                    key={project.id}
-                    project={project}
-                    showAdminNote={false}
-                    compact
-                    editRequestCount={getCount(project.id).total}
-                    showObstaclesPreview
-                  />
-                ))}
+            remainingActiveProjects.length > 0 && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                  {pagedRemainingActiveProjects.map((project) => (
+                    <ProjectCard
+                      key={project.id}
+                      project={project}
+                      showAdminNote={false}
+                      compact
+                      editRequestCount={getCount(project.id).total}
+                      showObstaclesPreview
+                    />
+                  ))}
+                </div>
+                <Pager page={execSafePage} totalPages={execTotalPages} total={remainingActiveProjects.length} onChange={setCurrentPage} />
               </div>
             )
           ) : (
@@ -1107,17 +1154,19 @@ export default function Index() {
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {sortedActiveProjects.map((project) => (
+                            {pagedActiveProjects.map((project) => (
                 <ProjectCard
                   key={project.id}
                   project={project}
                   showAdminNote={false}
                   compact
                   editRequestCount={getCount(project.id).total}
-                  showObstaclesPreview={isSuperAdmin}
+                                    showObstaclesPreview={isSuperAdmin}
                 />
               ))}
             </div>
+
+            <Pager page={safePage} totalPages={totalPages} total={sortedActiveProjects.length} onChange={setCurrentPage} />
           </div>
         )}
 
