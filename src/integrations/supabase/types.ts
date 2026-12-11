@@ -14,6 +14,36 @@ export type Database = {
   }
   public: {
     Tables: {
+      project_kanban_columns: {
+        Row: {
+          id: string
+          project_id: string
+          name: string
+          sort_order: number
+          is_default: boolean
+          default_status: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          project_id: string
+          name: string
+          sort_order?: number
+          is_default?: boolean
+          default_status?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          project_id?: string
+          name?: string
+          sort_order?: number
+          is_default?: boolean
+          default_status?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
       daily_reports: {
         Row: {
           achievements: string | null
@@ -415,6 +445,10 @@ export type Database = {
           ai_progress: number | null
           ai_progress_reasoning: string | null
           created_at: string
+          kanban_column_id: string | null
+          kanban_order: number
+          completed_at: string | null
+          progress_before_completion: number | null
           deliverable_result: string | null
           description: string | null
           end_date: string
@@ -438,6 +472,10 @@ export type Database = {
           ai_progress?: number | null
           ai_progress_reasoning?: string | null
           created_at?: string
+          kanban_column_id?: string | null
+          kanban_order?: number
+          completed_at?: string | null
+          progress_before_completion?: number | null
           deliverable_result?: string | null
           description?: string | null
           end_date: string
@@ -461,6 +499,10 @@ export type Database = {
           ai_progress?: number | null
           ai_progress_reasoning?: string | null
           created_at?: string
+          kanban_column_id?: string | null
+          kanban_order?: number
+          completed_at?: string | null
+          progress_before_completion?: number | null
           deliverable_result?: string | null
           description?: string | null
           end_date?: string

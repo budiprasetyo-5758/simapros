@@ -19,6 +19,7 @@ import { SimpleLayout } from '@/components/layout/SimpleLayout';
 import { PhaseProgress } from '@/components/project/PhaseProgress';
 import { ConfirmChangeDialog } from '@/components/project/ConfirmChangeDialog';
 import { SpreadsheetGantt } from '@/components/project/SpreadsheetGantt';
+import { ProjectKanbanBoard } from '@/components/project/ProjectKanbanBoard';
 
 import { DailyReportDialog } from '@/components/project/DailyReportDialog';
 import { DailyReportsView } from '@/components/project/DailyReportsView';
@@ -31,6 +32,7 @@ import { ProjectMeetingsSection } from '@/components/project/ProjectMeetingsSect
 import { UserEditRequestDialog } from '@/components/project/UserEditRequestDialog';
 import { useProjectUnitKerjaAssignments } from '@/hooks/useProjectUnitKerjaAssignments';
 import { MonevSummarySection } from '@/components/project/MonevSummarySection';
+import { ProjectTaskListSection } from '@/components/project/ProjectTaskListSection';
 import { KendalaSection } from '@/components/project/KendalaSection';
 import { Project, ProjectStage, StageNotes, GanttTask, ProjectProgressStatus } from '@/types/project';
 import { useTaskEditRequests } from '@/hooks/useTaskEditRequests';
@@ -97,11 +99,11 @@ export default function ProjectDetail() {
   const navigate = useNavigate();
   const { user, loading: authLoading, isAdmin, isSuperAdmin, isProjectExecutor } = useAuth();
   const { projects, updateProject, deleteProject, loading: projectsLoading } = useProjects();
-  const { tasks, addTask, updateTask, deleteTask } = useGanttTasks(id || '');
+  const { tasks, addTask, updateTask, deleteTask, refetch: refetchTasks, loading: tasksLoading } = useGanttTasks(id || '');
   const { isAssigned, loading: assignmentLoading } = useIsAssignedToProject(id);
   const { createNewTaskRequest } = useTaskEditRequests(id);
 
-  const { activePicOptions } = usePicOptions();
+  const { activePicOptions } = usePicOptions('project');
   const { toast } = useToast();
   const [isEditing, setIsEditing] = useState(false);
   const [isExportingAssessment, setIsExportingAssessment] = useState(false);
@@ -945,6 +947,18 @@ export default function ProjectDetail() {
           />
         )}
 
+        {project.status === 'approved' && (
+          <ProjectTaskListSection
+            tasks={tasks}
+            loading={tasksLoading}
+            project={project}
+            isSuperAdmin={isSuperAdmin}
+            onAddTask={addTask}
+            onUpdateTask={updateTask}
+            onDeleteTask={deleteTask}
+          />
+        )}
+
         {/* Pending Reminder Days - Super Admin only, for pending projects */}
         {isSuperAdmin && (project.status === 'pending' || project.status === 'pending_creation') && (
           <Card>
@@ -989,8 +1003,9 @@ export default function ProjectDetail() {
         {/* Task Tracker & Timeline - Only for approved projects */}
         {project.status === 'approved' && (
           <Tabs defaultValue="tracker" className="w-full">
-            <TabsList className="grid w-full grid-cols-3">
+            <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4">
               <TabsTrigger value="tracker">Task Tracker</TabsTrigger>
+              <TabsTrigger value="kanban">Kanban Board</TabsTrigger>
               <TabsTrigger value="reports">Laporan Harian</TabsTrigger>
               <TabsTrigger value="meetings">Meeting</TabsTrigger>
             </TabsList>
@@ -1073,6 +1088,26 @@ export default function ProjectDetail() {
                   </CardContent>
                 </Card>
               )}
+            </TabsContent>
+
+            <TabsContent value="kanban" className="mt-4">
+              <Card>
+                <CardHeader><CardTitle>Kanban Board</CardTitle></CardHeader>
+                <CardContent>
+                  <ProjectKanbanBoard
+                    project={project}
+                    tasks={tasks}
+                    loading={tasksLoading}
+                    canManage={isSuperAdmin || isProjectExecutor}
+                    canEditDetails={isSuperAdmin}
+                    isSuperAdmin={isSuperAdmin}
+                    onUpdateTask={updateTask}
+                    onRefreshTasks={refetchTasks}
+                    onAddTask={addTask}
+                    onDeleteTask={deleteTask}
+                  />
+                </CardContent>
+              </Card>
             </TabsContent>
 
             <TabsContent value="reports" className="mt-4">

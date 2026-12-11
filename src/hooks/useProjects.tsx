@@ -557,6 +557,10 @@ export function useGanttTasks(projectId: string) {
         monev: task.monev || '',
         phase: task.phase || '',
         parent_task_id: (task as unknown as { parent_task_id?: string | null }).parent_task_id || null,
+        kanban_column_id: (task as unknown as { kanban_column_id?: string | null }).kanban_column_id || null,
+        kanban_order: (task as unknown as { kanban_order?: number }).kanban_order || 0,
+        completed_at: (task as unknown as { completed_at?: string | null }).completed_at || null,
+        progress_before_completion: (task as unknown as { progress_before_completion?: number | null }).progress_before_completion ?? null,
         created_at: (task as unknown as { created_at?: string }).created_at,
       }));
       setTasks(mappedTasks);
@@ -589,18 +593,32 @@ export function useGanttTasks(projectId: string) {
     }
   };
 
-  const updateTask = async (taskId: string, updates: Partial<GanttTask>) => {
+  const updateTask = async (taskId: string, updates: Partial<GanttTask>, shouldRefetch = true) => {
     try {
+      const { data: currentTask, error: currentTaskError } = await supabase.from('gantt_tasks').select('status, progress, progress_before_completion').eq('id', taskId).maybeSingle();
+      if (currentTaskError) throw currentTaskError;
+      const taskUpdates = { ...updates };
+      if (currentTask && updates.status === 'completed' && currentTask.status !== 'completed') {
+        taskUpdates.progress_before_completion = currentTask.progress;
+        taskUpdates.completed_at = new Date().toISOString();
+        taskUpdates.progress = 100;
+      } else if (currentTask && currentTask.status === 'completed' && updates.status && updates.status !== 'completed') {
+        taskUpdates.completed_at = null;
+        taskUpdates.progress = updates.progress ?? currentTask.progress_before_completion ?? 0;
+        taskUpdates.progress_before_completion = null;
+      } else if (currentTask && currentTask.status === 'completed' && updates.progress !== undefined && updates.progress < 100) {
+        taskUpdates.progress = 100;
+      }
       const { error } = await supabase
         .from('gantt_tasks')
-        .update(updates)
+        .update(taskUpdates)
         .eq('id', taskId);
       if (error) throw error;
-      await fetchTasks();
+      if (shouldRefetch) await fetchTasks();
       return { success: true };
     } catch (error) {
       if (import.meta.env.DEV) {
-        console.error('Error updating task:', error);
+        console.error('Error updating task:', error instanceof Error ? error.message : error);
       }
       return { success: false };
     }

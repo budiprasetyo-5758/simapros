@@ -91,6 +91,10 @@ export interface GanttTask {
   monev: string;
   phase: string;
   parent_task_id?: string | null;
+  kanban_column_id?: string | null;
+  kanban_order?: number;
+  completed_at?: string | null;
+  progress_before_completion?: number | null;
   deliverable_result?: string;
   problem?: string;
   // Diisi oleh useGanttTasks saat memetakan baris DB (useProjects.tsx:435) dan

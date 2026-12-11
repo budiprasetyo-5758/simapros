@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
 import { Card, CardContent } from '@/components/ui/card';
@@ -7,12 +7,12 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { useMeetings } from '@/hooks/useMeetings';
+import { useMeetings, type Meeting } from '@/hooks/useMeetings';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { CalendarDays, Clock, Download, Trash2, FolderKanban, ExternalLink, Plus, Pencil } from 'lucide-react';
+import { CalendarDays, Clock, Download, Trash2, FolderKanban, ExternalLink, Plus, Pencil, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import { MeetingDetailDialog } from './MeetingDetailDialog';
 import { EditMeetingDialog } from './EditMeetingDialog';
 import { AddMeetingDialog } from './AddMeetingDialog';
@@ -25,8 +25,11 @@ export function MeetingHistoryView() {
   const [endDate, setEndDate] = useState('');
   const [projectFilter, setProjectFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'completed'>('all');
-  const [selectedMeeting, setSelectedMeeting] = useState<any>(null);
-  const [editMeeting, setEditMeeting] = useState<any>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [pageSize, setPageSize] = useState('10');
+  const [page, setPage] = useState(0);
+  const [selectedMeeting, setSelectedMeeting] = useState<(Meeting & { projectTitle?: string }) | null>(null);
+  const [editMeeting, setEditMeeting] = useState<Meeting | null>(null);
   const [showAddDialog, setShowAddDialog] = useState(false);
 
   const { meetings, isLoading, deleteMeeting } = useMeetings({
@@ -47,10 +50,33 @@ export function MeetingHistoryView() {
     },
   });
 
+  const filteredMeetings = useMemo(() => {
+    const today = format(new Date(), 'yyyy-MM-dd');
+    const query = searchQuery.trim().toLocaleLowerCase();
+    return meetings.filter(meeting => {
+      if (statusFilter === 'upcoming' && meeting.meeting_date < today) return false;
+      if (statusFilter === 'completed' && meeting.meeting_date >= today) return false;
+      if (!query) return true;
+      const projectTitle = projects.find(project => project.id === meeting.project_id)?.title || '';
+      return [meeting.title, meeting.description, projectTitle, meeting.meeting_time]
+        .some(value => value?.toLocaleLowerCase().includes(query));
+    });
+  }, [meetings, projects, searchQuery, statusFilter]);
+
+  useEffect(() => setPage(0), [searchQuery, startDate, endDate, projectFilter, statusFilter, pageSize]);
+
+  const pageCount = Math.ceil(filteredMeetings.length / Number(pageSize));
+  const paginatedMeetings = filteredMeetings.slice(page * Number(pageSize), (page + 1) * Number(pageSize));
+
   return (
     <>
     <MeetingTodoList />
     <div className="space-y-4">
+      <div className="space-y-3">
+        <div className="relative w-full">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input id="meeting-search" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Cari meeting berdasarkan judul, deskripsi, atau project..." className="h-10 w-full pl-10" aria-label="Cari meeting" />
+        </div>
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-3">
         <div>
@@ -75,7 +101,7 @@ export function MeetingHistoryView() {
         </div>
         <div>
           <Label className="text-xs">Status</Label>
-          <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as any)}>
+          <Select value={statusFilter} onValueChange={(v: 'all' | 'upcoming' | 'completed') => setStatusFilter(v)}>
             <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Semua</SelectItem>
@@ -84,8 +110,19 @@ export function MeetingHistoryView() {
             </SelectContent>
           </Select>
         </div>
-        {(startDate || endDate || projectFilter !== 'all' || statusFilter !== 'all') && (
-          <Button variant="ghost" size="sm" onClick={() => { setStartDate(''); setEndDate(''); setProjectFilter('all'); setStatusFilter('all'); }}>
+        <div>
+          <Label className="text-xs" htmlFor="meeting-page-size">Tampilkan</Label>
+          <Select value={pageSize} onValueChange={setPageSize}>
+            <SelectTrigger id="meeting-page-size" className="w-[100px]"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="10">10 data</SelectItem>
+              <SelectItem value="25">25 data</SelectItem>
+              <SelectItem value="50">50 data</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {(startDate || endDate || projectFilter !== 'all' || statusFilter !== 'all' || searchQuery) && (
+          <Button variant="ghost" size="sm" onClick={() => { setStartDate(''); setEndDate(''); setProjectFilter('all'); setStatusFilter('all'); setSearchQuery(''); }}>
             Reset Filter
           </Button>
         )}
@@ -96,25 +133,19 @@ export function MeetingHistoryView() {
           </Button>
         </div>
       </div>
+      </div>
 
       {/* Meeting List */}
       {isLoading ? (
-        <p className="text-sm text-muted-foreground py-8 text-center">Memuat...</p>
+        <p className="text-sm text-muted-foreground py-8 text-center" role="status">Memuat daftar meeting...</p>
       ) : meetings.length === 0 ? (
         <p className="text-sm text-muted-foreground py-8 text-center">Belum ada meeting</p>
+      ) : filteredMeetings.length === 0 ? (
+        <p className="text-sm text-muted-foreground py-8 text-center">Tidak ada meeting yang sesuai pencarian atau filter.</p>
       ) : (
         <div className="space-y-3">
-          {(() => {
+          {paginatedMeetings.map(meeting => {
             const today = format(new Date(), 'yyyy-MM-dd');
-            const filtered = meetings.filter(m => {
-              if (statusFilter === 'all') return true;
-              if (statusFilter === 'upcoming') return m.meeting_date >= today;
-              return m.meeting_date < today;
-            });
-            if (filtered.length === 0) return (
-              <p className="text-sm text-muted-foreground py-8 text-center">Tidak ada meeting yang sesuai filter</p>
-            );
-            return filtered.map(meeting => {
             const project = projects.find(p => p.id === meeting.project_id);
             return (
               <Card
@@ -177,8 +208,20 @@ export function MeetingHistoryView() {
                 </CardContent>
               </Card>
             );
-           });
-          })()}
+          })}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <p className="text-sm text-muted-foreground">
+              Menampilkan {page * Number(pageSize) + 1}-{Math.min((page + 1) * Number(pageSize), filteredMeetings.length)} dari {filteredMeetings.length} meeting
+            </p>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => setPage(current => current - 1)} disabled={page === 0}>
+                <ChevronLeft className="mr-1 h-4 w-4" /> Sebelumnya
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setPage(current => current + 1)} disabled={page + 1 >= pageCount}>
+                Berikutnya <ChevronRight className="ml-1 h-4 w-4" />
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </div>

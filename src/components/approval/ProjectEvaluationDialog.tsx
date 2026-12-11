@@ -55,7 +55,7 @@ export function ProjectEvaluationDialog({
 }: ProjectEvaluationDialogProps) {
   const [activeTab, setActiveTab] = useState<'review' | 'edit' | 'action'>('review');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const { activePicOptions } = usePicOptions();
+  const { activePicOptions } = usePicOptions('project');
   
   // Edited form state
   const [editedTitle, setEditedTitle] = useState('');

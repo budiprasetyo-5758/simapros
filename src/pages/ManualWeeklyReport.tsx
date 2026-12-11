@@ -292,30 +292,61 @@ export default function ManualWeeklyReport() {
         windowWidth: 800, windowHeight: tempContainer.scrollHeight,
       });
 
+      const domScale = canvas.height / tempContainer.scrollHeight;
+      const containerTop = tempContainer.getBoundingClientRect().top;
+      const breakPoints = new Set<number>();
+
+      tempContainer.querySelectorAll('tr, p, li, [data-pdf-block]').forEach(el => {
+        breakPoints.add(Math.round((el.getBoundingClientRect().bottom - containerTop) * domScale));
+      });
+      tempContainer.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach(el => {
+        breakPoints.add(Math.round((el.getBoundingClientRect().top - containerTop) * domScale));
+      });
+
       document.body.removeChild(tempContainer);
 
       const imgWidth = 210;
       const pageHeight = 297;
       const margin = 10;
+      const marginTop = 15;
+      const footerSpace = 8;
       const contentWidth = imgWidth - (margin * 2);
-      const imgHeight = (canvas.height * contentWidth) / canvas.width;
+      const contentPageHeight = pageHeight - (margin * 2) - footerSpace;
+
+      const pxPerMm = canvas.width / contentWidth;
+      const pageHeightPx = Math.floor(contentPageHeight * pxPerMm);
+      const sortedBreaks = [...breakPoints].sort((a, b) => a - b);
 
       const pdf = new jsPDF('p', 'mm', 'a4');
-      const contentPageHeight = pageHeight - (margin * 2);
+      let start = 0;
+      let pageIndex = 0;
 
-      let heightLeft = imgHeight;
-      let position = margin;
-      let page = 1;
+      while (start < canvas.height - 1) {
+        let end = Math.min(start + pageHeightPx, canvas.height);
 
-      pdf.addImage(canvas.toDataURL('image/png'), 'PNG', margin, position, contentWidth, imgHeight, undefined, 'FAST');
-      heightLeft -= contentPageHeight;
+        if (end < canvas.height) {
+          const candidates = sortedBreaks.filter(b => b > start + pageHeightPx * 0.4 && b <= end);
+          if (candidates.length) end = candidates[candidates.length - 1];
+        }
 
-      while (heightLeft > 0) {
-        pdf.addPage();
-        page++;
-        position = margin - (page - 1) * contentPageHeight;
-        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', margin, position, contentWidth, imgHeight, undefined, 'FAST');
-        heightLeft -= contentPageHeight;
+        const sliceHeight = end - start;
+        const slice = document.createElement('canvas');
+        slice.width = canvas.width;
+        slice.height = sliceHeight;
+        const ctx = slice.getContext('2d')!;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, slice.width, slice.height);
+        ctx.drawImage(canvas, 0, start, canvas.width, sliceHeight, 0, 0, canvas.width, sliceHeight);
+
+        if (pageIndex > 0) pdf.addPage();
+        pdf.addImage(
+          slice.toDataURL('image/png'), 'PNG',
+          margin, marginTop, contentWidth, sliceHeight / pxPerMm,
+          undefined, 'FAST'
+        );
+
+        start = end;
+        pageIndex++;
       }
 
       const pageCount = pdf.getNumberOfPages();

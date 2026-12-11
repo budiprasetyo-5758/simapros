@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { SimpleLayout } from "@/components/layout/SimpleLayout";
 import { StatsCard } from "@/components/dashboard/StatsCard";
@@ -7,7 +7,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useProjects } from "@/hooks/useProjects";
 import { useMasterProyek } from "@/hooks/useMasterProyek";
 import { useEditRequestCounts } from "@/hooks/useEditRequestCounts";
-import { FileText, FolderKanban, Calendar, TrendingUp, BarChart3, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, Share2, Link2, Copy, Check, X, Clock } from "lucide-react";
+import { FileText, FolderKanban, Calendar, TrendingUp, BarChart3, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Share2, Link2, Copy, Check, X, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -99,22 +99,95 @@ const assessmentLaneRank = (project: Project) => {
 
 type DashboardSort = 'priority' | 'score_desc' | 'newest' | 'deadline';
 
+// Kelipatan 12 agar baris card genap: 3 card/baris (executor) dan 4 card/baris.
+const PAGE_SIZE_OPTIONS = [12, 24, 36, 48];
+
+function PageSizeSelect({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  return (
+    <Select value={String(value)} onValueChange={(nextValue) => onChange(Number(nextValue))}>
+      <SelectTrigger className="w-full sm:w-[150px]">
+        <SelectValue placeholder="Tampilkan" />
+      </SelectTrigger>
+      <SelectContent>
+        {PAGE_SIZE_OPTIONS.map((size) => (
+          <SelectItem key={size} value={String(size)}>Tampilkan {size}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function PaginatedProjectGrid({
+  projects,
+  pageSize,
+  resetKey,
+  className,
+  renderProject,
+}: {
+  projects: Project[];
+  pageSize: number;
+  resetKey: string;
+  className: string;
+  renderProject: (project: Project) => ReactNode;
+}) {
+  const [page, setPage] = useState(1);
+
+  // Filter, sort, atau ukuran halaman berubah -> mulai lagi dari halaman pertama.
+  useEffect(() => {
+    setPage(1);
+  }, [resetKey, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(projects.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const start = (currentPage - 1) * pageSize;
+  const visibleProjects = projects.slice(start, start + pageSize);
+
+  return (
+    <>
+      <div className={className}>
+        {visibleProjects.map(renderProject)}
+      </div>
+      {totalPages > 1 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2">
+          <p className="text-sm text-muted-foreground">
+            Menampilkan {start + 1}–{Math.min(start + pageSize, projects.length)} dari {projects.length}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setPage(currentPage - 1)} disabled={currentPage <= 1}>
+              <ChevronLeft className="w-4 h-4 mr-1" /> Sebelumnya
+            </Button>
+            <span className="text-sm text-muted-foreground">Halaman {currentPage} dari {totalPages}</span>
+            <Button variant="outline" size="sm" onClick={() => setPage(currentPage + 1)} disabled={currentPage >= totalPages}>
+              Berikutnya <ChevronRight className="w-4 h-4 ml-1" />
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function Index() {
   const navigate = useNavigate();
   const { user, loading: authLoading, isAdmin, isSuperAdmin, isProjectExecutor, profile } = useAuth();
   const { projects, loading: projectsLoading, respondToPriority } = useProjects();
   const { masterProyek } = useMasterProyek();
-  const { picOptions } = usePicOptions();
+  const { activePicOptions } = usePicOptions('project');
   const { getCount } = useEditRequestCounts();
   const [masterFilter, setMasterFilter] = useState<string>("all");
   const [picFilter, setPicFilter] = useState<string>("all");
   const [progressFilter, setProgressFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<DashboardSort>("priority");
+  const [pageSize, setPageSize] = useState(12);
   const [overdueTasks, setOverdueTasks] = useState<(GanttTask & { project_title: string; master_proyek_id?: string })[]>([]);
   const [showAllOverdueTasks, setShowAllOverdueTasks] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityDecisionProject, setPriorityDecisionProject] = useState<Project | null>(null);
   const { toast } = useToast();
+
+  // Semua daftar card memakai kunci reset yang sama agar pagination kembali ke
+  // halaman pertama ketika filter, pencarian, atau urutan berubah.
+  const filterResetKey = [searchQuery, masterFilter, picFilter, progressFilter, sortBy].join('|');
 
   // Share dashboard state
   const [showSharePopover, setShowSharePopover] = useState(false);
@@ -585,6 +658,7 @@ export default function Index() {
               Daftar Proyek Aktif
             </h2>
             <div className="flex flex-col sm:flex-row gap-2">
+              <PageSizeSelect value={pageSize} onChange={setPageSize} />
               <Select value={sortBy} onValueChange={(value) => setSortBy(value as DashboardSort)}>
                 <SelectTrigger className="w-full sm:w-[180px]">
                   <SelectValue placeholder="Urutkan" />
@@ -751,16 +825,20 @@ export default function Index() {
                 <AlertTriangle className="w-5 h-5" />
                 Proyek Melewati Deadline ({overdueProjects.length})
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {overdueProjects.map((project) => (
+              <PaginatedProjectGrid
+                projects={overdueProjects}
+                pageSize={pageSize}
+                resetKey={filterResetKey}
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+                renderProject={(project) => (
                   <ProjectCard
                     key={project.id}
                     project={project}
                     compact
                     editRequestCount={getCount(project.id).total}
                   />
-                ))}
-              </div>
+                )}
+              />
             </div>
           )}
 
@@ -771,8 +849,12 @@ export default function Index() {
                 <Calendar className="w-5 h-5" />
                 Deadline Dalam 14 Hari ({upcomingDeadlines.length})
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {upcomingDeadlines.map((project) => (
+              <PaginatedProjectGrid
+                projects={upcomingDeadlines}
+                pageSize={pageSize}
+                resetKey={filterResetKey}
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+                renderProject={(project) => (
                   <div key={project.id} className="relative">
                     <ProjectCard
                       project={project}
@@ -785,28 +867,30 @@ export default function Index() {
                       </Badge>
                     )}
                   </div>
-                ))}
-              </div>
+                )}
+              />
             </div>
           )}
 
           {/* All Active Projects */}
           {activeProjects.length > 0 ? (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {sortedActiveProjects
-                  .filter(p => !overdueProjects.includes(p) && !upcomingDeadlines.includes(p))
-                  .map((project) => (
-                    <ProjectCard
-                      key={project.id}
-                      project={project}
-                      showAdminNote={false}
-                      compact
-                      editRequestCount={getCount(project.id).total}
-                      showObstaclesPreview
-                    />
-                  ))}
-              </div>
+              <PaginatedProjectGrid
+                projects={sortedActiveProjects.filter(p => !overdueProjects.includes(p) && !upcomingDeadlines.includes(p))}
+                pageSize={pageSize}
+                resetKey={filterResetKey}
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+                renderProject={(project) => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    showAdminNote={false}
+                    compact
+                    editRequestCount={getCount(project.id).total}
+                    showObstaclesPreview
+                  />
+                )}
+              />
             </div>
           ) : (
             <div className="bg-card border border-border rounded-2xl p-12 text-center">
@@ -941,8 +1025,12 @@ export default function Index() {
               <AlertTriangle className="w-5 h-5 text-revision" />
               Perlu Revisi ({revisionProjects.length})
             </h2>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {revisionProjects.map((project) => (
+            <PaginatedProjectGrid
+              projects={revisionProjects}
+              pageSize={pageSize}
+              resetKey={filterResetKey}
+              className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
+              renderProject={(project) => (
                 <div key={project.id}>
                   <ProjectCard project={project} compact editRequestCount={getCount(project.id).total} />
                   <Button
@@ -954,8 +1042,8 @@ export default function Index() {
                     Edit & Ajukan Kembali
                   </Button>
                 </div>
-              ))}
-            </div>
+              )}
+            />
           </div>
         )}
 
@@ -970,8 +1058,12 @@ export default function Index() {
               Steering Committee menetapkan pengajuan ini untuk ditunda. Tinjau snapshot penilaian dan
               jadwal tindak lanjut HTO, lalu terima jadwal atau tarik pengajuan.
             </p>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {deprioritizedProjects.map((project) => (
+            <PaginatedProjectGrid
+              projects={deprioritizedProjects}
+              pageSize={pageSize}
+              resetKey={filterResetKey}
+              className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
+              renderProject={(project) => (
                 <div key={project.id}>
                   <ProjectCard project={project} compact editRequestCount={getCount(project.id).total} />
                   <Button
@@ -983,8 +1075,8 @@ export default function Index() {
                     Tinjau & Putuskan
                   </Button>
                 </div>
-              ))}
-            </div>
+              )}
+            />
           </div>
         )}
 
@@ -993,6 +1085,7 @@ export default function Index() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <h2 className="text-lg font-semibold">Proyek Aktif ({activeProjects.length})</h2>
               <div className="flex flex-col sm:flex-row gap-2">
+                <PageSizeSelect value={pageSize} onChange={setPageSize} />
                 <Select value={sortBy} onValueChange={(value) => setSortBy(value as DashboardSort)}>
                   <SelectTrigger className="w-full sm:w-[180px]">
                     <SelectValue placeholder="Urutkan" />
@@ -1010,7 +1103,7 @@ export default function Index() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Semua PIC</SelectItem>
-                    {picOptions.map((mp) => (
+                    {activePicOptions.map((mp) => (
                       <SelectItem key={mp.id} value={mp.name}>{mp.name}</SelectItem>
                     ))}
                   </SelectContent>
@@ -1029,8 +1122,12 @@ export default function Index() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {sortedActiveProjects.map((project) => (
+            <PaginatedProjectGrid
+              projects={sortedActiveProjects}
+              pageSize={pageSize}
+              resetKey={filterResetKey}
+              className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
+              renderProject={(project) => (
                 <ProjectCard
                   key={project.id}
                   project={project}
@@ -1039,8 +1136,8 @@ export default function Index() {
                   editRequestCount={getCount(project.id).total}
                   showObstaclesPreview={isSuperAdmin}
                 />
-              ))}
-            </div>
+              )}
+            />
           </div>
         )}
 
@@ -1048,8 +1145,12 @@ export default function Index() {
         {(isSuperAdmin || isRegularUser) && pendingProjects.length > 0 && (
           <div className="space-y-4">
             <h2 className="text-lg font-semibold">Menunggu Persetujuan ({pendingProjects.length})</h2>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {pendingProjects.map((project) => (
+            <PaginatedProjectGrid
+              projects={pendingProjects}
+              pageSize={pageSize}
+              resetKey={filterResetKey}
+              className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
+              renderProject={(project) => (
                 <ProjectCard
                   key={project.id}
                   project={project}
@@ -1057,8 +1158,8 @@ export default function Index() {
                   compact
                   editRequestCount={getCount(project.id).total}
                 />
-              ))}
-            </div>
+              )}
+            />
           </div>
         )}
 

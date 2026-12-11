@@ -32,7 +32,7 @@ export default function AdminSubmitProject() {
   const {
     activePicOptions,
     loading: picLoading
-  } = usePicOptions();
+  } = usePicOptions('project');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     title: '',
@@ -188,7 +188,7 @@ export default function AdminSubmitProject() {
                 </SelectTrigger>
                 <SelectContent>
                   {masterProyek.map(mp => <SelectItem key={mp.id} value={mp.id}>
-                      <div className="flex flex-col">
+                      <div className="flex flex-col items-start text-left">
                         <span className="font-medium">{mp.name}</span>
                         {mp.description && <span className="text-xs text-muted-foreground">{mp.description}</span>}
                       </div>
