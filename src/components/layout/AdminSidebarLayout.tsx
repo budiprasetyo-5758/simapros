@@ -21,6 +21,7 @@ import {
   FolderCheck,
   UserCheck,
   ListOrdered,
+  LucideIcon,
 } from "lucide-react";
 import logoImage from "@/assets/logo.jpeg";
 import { cn } from "@/lib/utils";
@@ -33,7 +34,16 @@ interface AdminSidebarLayoutProps {
   children: ReactNode;
 }
 
-const navItems = [
+interface NavItem {
+  title?: string;
+  icon?: LucideIcon;
+  path?: string;
+  superAdminOnly?: boolean;
+  badgeKey?: "editRequests" | "unitKerjaRequests";
+  divider?: boolean;
+}
+
+const navItems: NavItem[] = [
   { title: "Dashboard", icon: Home, path: "/" },
   { title: "Timeline", icon: CalendarDays, path: "/timeline" },
   { title: "Corporate Secretary", icon: FolderCheck, path: "/follow-up", superAdminOnly: true },
@@ -41,8 +51,8 @@ const navItems = [
   { title: "Pengajuan Proyek", icon: FileText, path: "/admin-submit" },
   { title: "Antrean Approval", icon: CheckSquare, path: "/approval" },
   { title: "Master Queue", icon: ListOrdered, path: "/master-queue", superAdminOnly: true },
-  { title: "Permintaan Edit", icon: FileEdit, path: "/edit-requests", badgeKey: "editRequests" as const },
-  { title: "Unit Kerja Request", icon: Users, path: "/unit-kerja-requests", badgeKey: "unitKerjaRequests" as const },
+  { title: "Permintaan Edit", icon: FileEdit, path: "/edit-requests", badgeKey: "editRequests" },
+  { title: "Unit Kerja Request", icon: Users, path: "/unit-kerja-requests", badgeKey: "unitKerjaRequests" },
   { divider: true },
   { title: "Master PIC", icon: UserCheck, path: "/master-pic", superAdminOnly: true },
   { title: "Laporan Mingguan", icon: FileText, path: "/weekly-report" },
@@ -50,12 +60,13 @@ const navItems = [
 ];
 
 export function AdminSidebarLayout({ children }: AdminSidebarLayoutProps) {
-  const { profile, signOut, user, isEmailVerified, isSuperAdmin, loading: authLoading } = useAuth();
+  const { profile, signOut, user, isEmailVerified, isSuperAdmin, isProjectExecutor, loading: authLoading } = useAuth();
   const { pendingCount } = useProjectEditRequests();
   const location = useLocation();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(true);
   const [unitKerjaRequestCount, setUnitKerjaRequestCount] = useState(0);
+  const isExecutor = isProjectExecutor && !isSuperAdmin;
 
   useEffect(() => {
     const fetchCount = async () => {
@@ -114,14 +125,14 @@ export function AdminSidebarLayout({ children }: AdminSidebarLayoutProps) {
         {/* Nav Items */}
         <nav className="flex-1 overflow-y-auto scrollbar-hidden py-3 px-2 space-y-1">
           {navItems.map((item, index) => {
-            if ("divider" in item && item.divider) {
+            if (item.divider) {
               return <div key={`div-${index}`} className="my-2 border-t border-primary-foreground/10" />;
             }
 
-            const { title, icon: Icon, path, badgeKey } = item as (typeof navItems)[0] & { badgeKey?: string };
+            const { title, icon: Icon, path, badgeKey } = item;
             if (!path || !Icon) return null;
 
-            if ("superAdminOnly" in item && item.superAdminOnly && !isSuperAdmin) return null;
+            if (item.superAdminOnly && !isSuperAdmin) return null;
 
             const isActive = path === "/" ? location.pathname === "/" : location.pathname.startsWith(path!);
             const badgeCount = badgeKey ? badges[badgeKey] : 0;
@@ -182,7 +193,7 @@ export function AdminSidebarLayout({ children }: AdminSidebarLayoutProps) {
               <UserCog className="w-5 h-5 flex-shrink-0" />
               <div className="overflow-hidden">
                 <p className="text-sm font-medium truncate">{profile?.name || "User"}</p>
-                <p className="text-[10px] opacity-70">Super Admin</p>
+                <p className="text-[10px] opacity-70">{isExecutor ? "Eksekutor" : "Super Admin"}</p>
               </div>
             </Link>
           )}

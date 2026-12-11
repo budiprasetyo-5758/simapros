@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { usePicOptions } from '@/hooks/usePicOptions';
 import { useAuth } from '@/hooks/useAuth';
 import { useMasterProyek } from '@/hooks/useMasterProyek';
+import { useUnitKerja } from '@/hooks/useUnitKerja';
 import { useToast } from '@/hooks/use-toast';
 import { SimpleLayout } from '@/components/layout/SimpleLayout';
 import { validateProjectForm } from '@/lib/validations/project';
@@ -27,12 +28,16 @@ export default function AdminSubmitProject() {
     loading: masterLoading
   } = useMasterProyek();
   const {
+    unitKerja,
+    loading: unitLoading
+  } = useUnitKerja();
+  const {
     toast
   } = useToast();
   const {
     activePicOptions,
     loading: picLoading
-  } = usePicOptions();
+  } = usePicOptions('project');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     title: '',
@@ -45,6 +50,9 @@ export default function AdminSubmitProject() {
     pic: ''
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Data lama bisa punya nama unit/divisi di pic_options dengan pic_type 'project',
+  // jadi buang yang namanya sudah ada di master unit kerja.
+  const picOptions = activePicOptions.filter(opt => !unitKerja.some(unit => unit.name === opt.name));
   useEffect(() => {
     if (!authLoading && !user) {
       navigate('/auth');
@@ -127,7 +135,7 @@ export default function AdminSubmitProject() {
       });
     }
   };
-  if (authLoading || masterLoading || picLoading) {
+  if (authLoading || masterLoading || picLoading || unitLoading) {
     return <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
       </div>;
@@ -180,7 +188,7 @@ export default function AdminSubmitProject() {
                   <SelectValue placeholder="Pilih PIC" />
                 </SelectTrigger>
                 <SelectContent>
-                  {activePicOptions.map(opt => <SelectItem key={opt.name} value={opt.name}>{opt.name}</SelectItem>)}
+                  {picOptions.map(opt => <SelectItem key={opt.name} value={opt.name}>{opt.name}</SelectItem>)}
                 </SelectContent>
               </Select>
               {errors.pic && <p className="text-sm text-destructive">{errors.pic}</p>}
@@ -219,10 +227,20 @@ export default function AdminSubmitProject() {
 
             <div className="space-y-2">
               <Label htmlFor="unit" className="text-base">Unit/Divisi *</Label>
-              <Input id="unit" placeholder="Masukkan nama unit/divisi pemohon" value={formData.unit} onChange={e => setFormData(prev => ({
+              <Select value={formData.unit} onValueChange={value => setFormData(prev => ({
               ...prev,
-              unit: e.target.value
-            }))} className="h-12 text-base" />
+              unit: value
+            }))}>
+                <SelectTrigger className="h-12 text-base">
+                  <SelectValue placeholder="Pilih unit/divisi pemohon" />
+                </SelectTrigger>
+                <SelectContent>
+                  {unitKerja.map(unit => <SelectItem key={unit.id} value={unit.name}>{unit.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              {unitKerja.length === 0 && <p className="text-xs text-muted-foreground">
+                  Belum ada unit/divisi. Tambahkan lewat menu Master Unit Kerja.
+                </p>}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

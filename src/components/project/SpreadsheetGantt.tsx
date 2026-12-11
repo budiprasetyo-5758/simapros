@@ -1,4 +1,4 @@
-// Need to import React for Fragment
+﻿// Need to import React for Fragment
 import React from 'react';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { format, parseISO, differenceInDays, eachDayOfInterval, getWeek, isSameDay, getMonth, getYear, isToday } from 'date-fns';
@@ -13,7 +13,8 @@ import { Plus, Save, X, FileSpreadsheet, ChevronDown, ChevronRight, ChevronsDown
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import ExcelJS from 'exceljs';
-import { supabase } from '@/integrations/supabase/client';
+import { parseAttachmentUrls, serializeAttachmentUrls, attachmentFileName } from '@/lib/attachmentFiles';
+import { uploadAttachmentFiles } from '@/lib/attachmentUpload';
 import { TaskEditRequestDialog } from './TaskEditRequestDialog';
 import { AdminTaskEditDialog } from './AdminTaskEditDialog';
 import { useTaskEditRequests } from '@/hooks/useTaskEditRequests';
@@ -74,7 +75,7 @@ const customPhasePalette = [
   'bg-destructive',
 ];
 
-// Stable hash â†’ consistent color for the same phase name
+// Stable hash Ã¢â€ â€™ consistent color for the same phase name
 const getPhaseColor = (phase: string): string => {
   const key = phase.trim().toLowerCase();
   if (phaseColors[key]) return phaseColors[key];
@@ -224,7 +225,7 @@ export function SpreadsheetGantt({
     return 0;
   };
 
-  // Build task tree with subtasks â€” sorted by WBS, not by date
+  // Build task tree with subtasks Ã¢â‚¬â€ sorted by WBS, not by date
   const taskTree = useMemo(() => {
     const parentTasks = tasks
       .filter(t => !t.parent_task_id)
@@ -601,7 +602,7 @@ export function SpreadsheetGantt({
       'PCT OF TASK COMPLETE': `${task.progress}%`,
       'STATUS': statusConfig[task.status]?.label || task.status,
       'MONEV': task.monev,
-      'DELIVERABLE RESULT': task.deliverable_result || '',
+      'DELIVERABLE RESULT': parseAttachmentUrls(task.deliverable_result).join('\n'),
       'PROBLEM': task.problem || '',
       'PARENT TASK': task.parent_task_id ? tasks.find(t => t.id === task.parent_task_id)?.name || '' : '',
     }));
@@ -650,6 +651,7 @@ export function SpreadsheetGantt({
 
   // Track edited tasks for batch save
   const [editedTasks, setEditedTasks] = useState<Record<string, Partial<GanttTask>>>({});
+  const [uploadingDeliverable, setUploadingDeliverable] = useState<string | null>(null);
 
   const handleFieldChange = (taskId: string, field: keyof GanttTask, value: string | number) => {
     setEditedTasks(prev => ({
@@ -967,62 +969,74 @@ export function SpreadsheetGantt({
         {showDetailColumns && (
         <td className="border-r border-b border-border px-0.5 py-0.5 text-center">
           {isEditMode ? (
-            <div className="flex items-center gap-1">
+            <div className="flex items-center justify-center gap-1">
               <input
                 type="file"
+                multiple
                 className="hidden"
                 id={`deliverable-upload-${task.id}`}
                 onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  if (file.size > 10 * 1024 * 1024) {
-                    toast({ title: 'Error', description: 'Ukuran file maksimal 10MB', variant: 'destructive' });
-                    return;
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = '';
+                  if (!files.length) return;
+                  setUploadingDeliverable(task.id);
+                  try {
+                    const uploaded = await uploadAttachmentFiles('deliverable-attachments', files, `${projectId}/${task.id}`);
+                    const current = parseAttachmentUrls(getEditedValue(task, 'deliverable_result') as string);
+                    handleFieldChange(task.id, 'deliverable_result', serializeAttachmentUrls([...current, ...uploaded]));
+                    toast({ title: 'Berhasil', description: `${uploaded.length} file berhasil diupload` });
+                  } catch (error) {
+                    toast({ title: 'Upload gagal', description: error instanceof Error ? error.message : 'Coba lagi.', variant: 'destructive' });
+                  } finally {
+                    setUploadingDeliverable(null);
                   }
-                  const ext = file.name.split('.').pop();
-                  const filePath = `${projectId}/${task.id}/${Date.now()}.${ext}`;
-                  const { data, error } = await supabase.storage.from('deliverable-attachments').upload(filePath, file);
-                  if (error) {
-                    toast({ title: 'Upload gagal', description: error.message, variant: 'destructive' });
-                    return;
-                  }
-                  const { data: urlData } = supabase.storage.from('deliverable-attachments').getPublicUrl(data.path);
-                  handleFieldChange(task.id, 'deliverable_result', urlData.publicUrl);
-                  toast({ title: 'Berhasil', description: 'File berhasil diupload' });
                 }}
               />
               <Button
                 variant="outline"
                 size="sm"
                 className="h-5 text-[7px] px-1"
+                disabled={uploadingDeliverable === task.id}
+                title="Tambah file (bisa lebih dari satu)"
                 onClick={() => document.getElementById(`deliverable-upload-${task.id}`)?.click()}
               >
                 <Plus className="w-3 h-3" />
               </Button>
-              {(getEditedValue(task, 'deliverable_result') as string) && (
+              {parseAttachmentUrls(getEditedValue(task, 'deliverable_result') as string).length > 0 && (
                 <Button
                   variant="ghost"
                   size="sm"
                   className="h-5 text-[7px] px-1 text-destructive"
+                  title="Hapus semua file"
                   onClick={() => handleFieldChange(task.id, 'deliverable_result', '')}
                 >
                   <X className="w-3 h-3" />
                 </Button>
               )}
             </div>
-          ) : task.deliverable_result ? (
-            <a
-              href={task.deliverable_result}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-primary hover:underline text-[8px]"
-            >
-              <FileSpreadsheet className="w-3 h-3" />
-              <span className="line-clamp-1">Lihat File</span>
-            </a>
-          ) : (
-            <span className="text-muted-foreground">-</span>
-          )}
+          ) : (() => {
+            const files = parseAttachmentUrls(task.deliverable_result);
+            if (files.length === 0) {
+              return <span className="text-muted-foreground">-</span>;
+            }
+            return (
+              <div className="flex flex-col items-center gap-0.5">
+                {files.map((url, index) => (
+                  <a
+                    key={url}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={attachmentFileName(url)}
+                    className="inline-flex max-w-full items-center gap-1 text-[8px] text-primary hover:underline"
+                  >
+                    <FileSpreadsheet className="w-3 h-3 shrink-0" />
+                    <span className="line-clamp-1">{files.length === 1 ? 'Lihat File' : `File ${index + 1}`}</span>
+                  </a>
+                ))}
+              </div>
+            );
+          })()}
         </td>
         )}
 

@@ -432,15 +432,6 @@ export function getSopValidationErrors(draft: SopAssessmentDraft): string[] {
     const missingCriteria = SOP_CRITERIA.filter(({ key }) => draft.scores[key] === undefined);
     if (missingCriteria.length) errors.push(`${missingCriteria.length} kriteria belum dinilai.`);
 
-    const missingJustifications = SOP_CRITERIA.filter(
-      ({ key }) => draft.scores[key] !== undefined && !draft.justifications[key]?.trim(),
-    );
-    if (missingJustifications.length) {
-      errors.push(
-        `Konteks penilaian wajib diisi untuk ${missingJustifications.map((item) => item.code).join(', ')}.`,
-      );
-    }
-
     const missingEvidence = SOP_CRITERIA.filter(
       ({ key }) => (draft.scores[key] ?? 0) >= SOP_EVIDENCE_MIN_SCORE && !draft.evidence[key]?.trim(),
     );
@@ -451,18 +442,12 @@ export function getSopValidationErrors(draft: SopAssessmentDraft): string[] {
     }
 
     if (!draft.effort) errors.push('Effort/kompleksitas belum dinilai.');
-    if (draft.effort && !draft.justifications.effort?.trim()) {
-      errors.push('Dasar penilaian Effort wajib diisi.');
-    }
     if ((draft.effort ?? 0) >= EFFORT_HIGH_THRESHOLD && !draft.evidence.effort?.trim()) {
       errors.push(`Bukti/dependensi wajib untuk Effort ${EFFORT_HIGH_THRESHOLD}-5.`);
     }
 
-    // SOP 5.3 mewajibkan Probing Session sebelum usulan dinilai, bukan menolak
-    // usulan yang belum jelas. Catatannya adalah bukti sesi itu benar terjadi.
-    if (!draft.probing.notes.trim()) {
-      errors.push('Catatan hasil probing wajib diisi sebelum penilaian dapat disimpan.');
-    }
+    // Catatan probing, konteks penilaian, dan dasar effort bersifat opsional:
+    // nilainya tetap disimpan sebagai snapshot audit bila diisi.
   }
 
   // ---- Checklist kelengkapan (tidak menggugurkan) -------------------------

@@ -2,14 +2,16 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
-import { ArrowLeft, Building2, User, UserCheck, Calendar, Edit2, Save, X, Send, Trash2, FileText, Users, Paperclip, ExternalLink, PlayCircle, PauseCircle, CheckCircle2, Bell, Download } from 'lucide-react';
+import { ArrowLeft, Building2, User, UserCheck, Calendar, Edit2, Save, X, Send, Trash2, FileText, Users, Paperclip, ExternalLink, PlayCircle, PauseCircle, CheckCircle2, Bell, Download, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
+import { Progress } from '@/components/ui/progress';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
 import { useAuth } from '@/hooks/useAuth';
@@ -49,6 +51,7 @@ import { finalDecisionConfig, recommendationConfig } from '@/lib/priorityScoring
 import { buildPriorityAssessmentView } from '@/lib/priorityAssessmentView';
 import { exportPriorityAssessmentFormPdf } from '@/lib/exportPriorityAssessmentForm';
 import { useToast } from '@/hooks/use-toast';
+import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 import { usePicOptions } from '@/hooks/usePicOptions';
 
@@ -92,6 +95,43 @@ const progressStatusConfig: Record<ProjectProgressStatus, { label: string; class
 
 type ProjectWithReminder = Project & { pending_reminder_days?: number };
 
+// monitoring_links belum ada di tipe Supabase yang ter-generate.
+interface MonitoringLinkQuery {
+  select: (columns: string) => MonitoringLinkQuery;
+  eq: (column: string, value: boolean) => MonitoringLinkQuery;
+  order: (column: string, options: { ascending: boolean }) => MonitoringLinkQuery;
+  limit: (count: number) => MonitoringLinkQuery;
+  maybeSingle: () => Promise<{ data: { token: string } | null }>;
+  insert: (values: { created_by: string }) => {
+    select: (columns: string) => {
+      single: () => Promise<{ data: { token: string } | null; error: unknown }>;
+    };
+  };
+}
+
+const monitoringLinksTable = () =>
+  (supabase.from as unknown as (table: string) => MonitoringLinkQuery)('monitoring_links');
+
+// navigator.clipboard butuh HTTPS/localhost; akses via IP LAN jatuh ke fallback ini.
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  }
+}
+
+
 export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -111,6 +151,8 @@ export default function ProjectDetail() {
   const [showProgressOverrideDialog, setShowProgressOverrideDialog] = useState(false);
   const [showAssignmentDialog, setShowAssignmentDialog] = useState(false);
   const [showUnitKerjaAssignmentDialog, setShowUnitKerjaAssignmentDialog] = useState(false);
+  const [sharingProject, setSharingProject] = useState(false);
+  const [shareLink, setShareLink] = useState<string | null>(null);
   const { assignments: unitKerjaAssignments } = useProjectUnitKerjaAssignments(id || '');
   const [selectedTaskForOverride, setSelectedTaskForOverride] = useState<GanttTask | null>(null);
   const [dailyReportsKey, setDailyReportsKey] = useState(0);
@@ -341,6 +383,49 @@ export default function ProjectDetail() {
     );
   };
 
+  const handleShareProject = async () => {
+    setSharingProject(true);
+    try {
+      // shortcut: satu token dipakai bersama, jadi /monitor/<token> masih membuka
+      // semua proyek. Buat token per proyek + RPC kalau isolasi antarproyek dibutuhkan.
+      const { data: existing } = await monitoringLinksTable()
+        .select('token')
+        .eq('is_active', true)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      let token = existing?.token;
+      if (!token) {
+        const { data: created, error } = await monitoringLinksTable()
+          .insert({ created_by: user.id })
+          .select('token')
+          .single();
+        if (error || !created) throw error ?? new Error('Link tidak tersedia');
+        token = created.token;
+      }
+      const link = `${window.location.origin}/monitor/${token}/project/${project.id}`;
+      if (await copyText(link)) {
+        toast({ title: 'Link proyek disalin', description: 'Kirimkan tautan ini agar proyek bisa dipantau tanpa login.' });
+      } else {
+        setShareLink(link);
+      }
+    } catch (error) {
+      if (import.meta.env.DEV) console.error('Error sharing project:', error);
+      toast({ title: 'Gagal membagikan', description: 'Link proyek tidak bisa dibuat atau disalin.', variant: 'destructive' });
+    } finally {
+      setSharingProject(false);
+    }
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!shareLink) return;
+    if (await copyText(shareLink)) {
+      toast({ title: 'Link proyek disalin' });
+    } else {
+      toast({ title: 'Gagal menyalin', description: 'Pilih lalu salin link dari kolom.', variant: 'destructive' });
+    }
+  };
+
   // Only super admin can directly edit projects
   const canEdit = isSuperAdmin;
   const priorityAssessment = project.current_priority_assessment ?? null;
@@ -348,6 +433,13 @@ export default function ProjectDetail() {
   // Skala, daftar kriteria, dan penanganan proyek mandatory dibaca dari
   // method_snapshot milik baris ini, bukan dari konstanta metode yang aktif.
   const assessmentView = priorityAssessment ? buildPriorityAssessmentView(priorityAssessment) : null;
+
+  // Ringkasan progres untuk hero card; sumbernya sama dengan Gantt (rata-rata progress task).
+  const totalTasks = tasks.length;
+  const completedTasks = tasks.filter(t => t.status === 'completed').length;
+  const avgProgress = totalTasks > 0
+    ? Math.round(tasks.reduce((sum, t) => sum + (t.progress || 0), 0) / totalTasks)
+    : 0;
 
   const handleDownloadAssessmentForm = async () => {
     if (!priorityAssessment) return;
@@ -542,10 +634,13 @@ export default function ProjectDetail() {
               <h1 className="text-2xl font-bold text-foreground">{project.title}</h1>
             )}
           </div>
-          <div className="flex gap-2">
-            {/* Super Admin: Assign Users & Unit Kerja Buttons */}
+          <div className="flex flex-wrap gap-2">
+            {/* Super Admin: Share, Assign Users & Unit Kerja Buttons */}
             {isSuperAdmin && project.status === 'approved' && !isEditing && (
               <>
+                <Button variant="outline" size="sm" onClick={handleShareProject} disabled={sharingProject} className="gap-2">
+                  <Share2 className="w-4 h-4" /> {sharingProject ? 'Menyiapkan...' : 'Share Proyek'}
+                </Button>
                 <Button variant="outline" size="sm" onClick={() => setShowAssignmentDialog(true)} className="gap-2">
                   <Users className="w-4 h-4" /> Assign User
                 </Button>
@@ -583,6 +678,103 @@ export default function ProjectDetail() {
               </>
             )}
           </div>
+        </div>
+
+        {/* Progress hero: progres jadi fokus utama, detail pendukung diringkas */}
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <CardContent className="p-6">
+              <p className="text-sm font-medium text-muted-foreground">Progres Proyek</p>
+              <div className="mt-1 flex items-end gap-1">
+                <span className="text-5xl font-bold leading-none tabular-nums">{avgProgress}</span>
+                <span className="pb-1 text-xl font-semibold text-muted-foreground">%</span>
+              </div>
+              <Progress value={avgProgress} className="mt-4 h-3" />
+              <p className="mt-2 text-sm text-muted-foreground">
+                {totalTasks > 0
+                  ? `${completedTasks} dari ${totalTasks} task selesai`
+                  : 'Belum ada task pada proyek ini'}
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-0">
+              <dl className="divide-y divide-border">
+                <div className="flex items-start justify-between gap-3 px-4 py-3">
+                  <dt className="text-xs text-muted-foreground">Unit</dt>
+                  <dd className="min-w-0 text-right text-sm font-medium">
+                    {isEditing ? (
+                      <Input value={editForm.unit} onChange={(e) => setEditForm(prev => ({ ...prev, unit: e.target.value }))}
+                        className="h-8 text-right" />
+                    ) : (
+                      <>
+                        {project.unit}
+                        {unitKerjaAssignments.length > 0 && (
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {unitKerjaAssignments.map(a => a.unit_kerja?.name).filter(Boolean).join(', ')}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </dd>
+                </div>
+                <div className="flex items-start justify-between gap-3 px-4 py-3">
+                  <dt className="text-xs text-muted-foreground">Pengaju</dt>
+                  <dd className="min-w-0 text-right text-sm font-medium">{project.requester_name}</dd>
+                </div>
+                <div className="flex items-start justify-between gap-3 px-4 py-3">
+                  <dt className="text-xs text-muted-foreground">PIC</dt>
+                  <dd className="min-w-0 text-right text-sm font-medium">
+                    {isEditing ? (
+                      <Select value={editForm.pic || '_none'} onValueChange={(v) => setEditForm(prev => ({ ...prev, pic: v === '_none' ? '' : v }))}>
+                        <SelectTrigger className="ml-auto h-8 w-40">
+                          <SelectValue placeholder="Pilih PIC" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="_none">Belum ditentukan</SelectItem>
+                          {activePicOptions.map(opt => (
+                            <SelectItem key={opt.name} value={opt.name}>{opt.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      project.pic || 'Belum ditentukan'
+                    )}
+                  </dd>
+                </div>
+                <div className="flex items-start justify-between gap-3 px-4 py-3">
+                  <dt className="text-xs text-muted-foreground">Periode</dt>
+                  <dd className="min-w-0 text-right text-sm font-medium">
+                    {isEditing ? (
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <Button variant="outline" size="sm" className={cn("h-8 text-xs", !editForm.start_date && "text-muted-foreground")}>
+                              {editForm.start_date ? format(editForm.start_date, "d/M/yy") : "Mulai"}
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-auto p-0"><CalendarComponent mode="single" selected={editForm.start_date || undefined} onSelect={(d) => setEditForm(prev => ({ ...prev, start_date: d || null }))} /></PopoverContent>
+                        </Popover>
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <Button variant="outline" size="sm" className={cn("h-8 text-xs", !editForm.end_date && "text-muted-foreground")}>
+                              {editForm.end_date ? format(editForm.end_date, "d/M/yy") : "Selesai"}
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-auto p-0"><CalendarComponent mode="single" selected={editForm.end_date || undefined} onSelect={(d) => setEditForm(prev => ({ ...prev, end_date: d || null }))} /></PopoverContent>
+                        </Popover>
+                      </div>
+                    ) : (
+                      project.start_date && project.end_date
+                        ? `${format(parseISO(project.start_date), 'd MMM yyyy', { locale: localeId })} - ${format(parseISO(project.end_date), 'd MMM yyyy', { locale: localeId })}`
+                        : 'Belum ditentukan'
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            </CardContent>
+          </Card>
         </div>
 
         {hasTier2Assessment && (
@@ -669,7 +861,7 @@ export default function ProjectDetail() {
                     )}
 {/*
                     <Badge variant="outline" className="text-xs">
-                      Revisi {priorityAssessment.revision_no} · {priorityAssessment.method_version}
+                      Revisi {priorityAssessment.revision_no} ┬╖ {priorityAssessment.method_version}
                     </Badge>
                     */}
                   </div>
@@ -722,108 +914,6 @@ export default function ProjectDetail() {
             </CardContent>
           </Card>
         )}
-
-        {/* Project Info Cards */}
-        <div className="grid gap-4 md:grid-cols-4">
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10"><Building2 className="w-5 h-5 text-primary" /></div>
-                <div className="flex-1">
-                  <p className="text-sm text-muted-foreground">Unit</p>
-                  {isEditing ? (
-                    <Input value={editForm.unit} onChange={(e) => setEditForm(prev => ({ ...prev, unit: e.target.value }))}
-                      className="h-8 mt-1" />
-                  ) : (
-                    <p className="font-semibold">{project.unit}</p>
-                  )}
-                  {unitKerjaAssignments.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-2">
-                      {unitKerjaAssignments.map(a => (
-                        <Badge key={a.id} variant="outline" className="text-xs bg-primary/5">
-                          <Building2 className="w-3 h-3 mr-1" />
-                          {a.unit_kerja?.name}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10"><User className="w-5 h-5 text-primary" /></div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Pengaju</p>
-                  <p className="font-semibold">{project.requester_name}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10"><UserCheck className="w-5 h-5 text-primary" /></div>
-                <div className="flex-1">
-                  <p className="text-sm text-muted-foreground">PIC</p>
-                  {isEditing ? (
-                    <Select value={editForm.pic || '_none'} onValueChange={(v) => setEditForm(prev => ({ ...prev, pic: v === '_none' ? '' : v }))}>
-                      <SelectTrigger className="h-8 mt-1">
-                        <SelectValue placeholder="Pilih PIC" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="_none">Belum ditentukan</SelectItem>
-                        {activePicOptions.map(opt => (
-                          <SelectItem key={opt.name} value={opt.name}>{opt.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : (
-                    <p className="font-semibold">{project.pic || 'Belum ditentukan'}</p>
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10"><Calendar className="w-5 h-5 text-primary" /></div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Periode</p>
-                  {isEditing ? (
-                    <div className="flex gap-2 mt-1">
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button variant="outline" size="sm" className={cn("text-xs", !editForm.start_date && "text-muted-foreground")}>
-                            {editForm.start_date ? format(editForm.start_date, "d/M/yy") : "Mulai"}
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0"><CalendarComponent mode="single" selected={editForm.start_date || undefined} onSelect={(d) => setEditForm(prev => ({ ...prev, start_date: d || null }))} /></PopoverContent>
-                      </Popover>
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button variant="outline" size="sm" className={cn("text-xs", !editForm.end_date && "text-muted-foreground")}>
-                            {editForm.end_date ? format(editForm.end_date, "d/M/yy") : "Selesai"}
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0"><CalendarComponent mode="single" selected={editForm.end_date || undefined} onSelect={(d) => setEditForm(prev => ({ ...prev, end_date: d || null }))} /></PopoverContent>
-                      </Popover>
-                    </div>
-                  ) : (
-                    <p className="font-semibold">
-                      {project.start_date && project.end_date
-                        ? `${format(parseISO(project.start_date), 'd MMM yyyy', { locale: localeId })} - ${format(parseISO(project.end_date), 'd MMM yyyy', { locale: localeId })}`
-                        : 'Belum ditentukan'}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
 
         {/* Description Card */}
         <Card>
@@ -1172,6 +1262,26 @@ export default function ProjectDetail() {
           onClose={() => setShowUnitKerjaAssignmentDialog(false)}
         />
       )}
+      {/* Share Project Dialog */}
+      <Dialog open={shareLink !== null} onOpenChange={open => { if (!open) setShareLink(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Link Proyek</DialogTitle>
+            <DialogDescription>
+              Salin tautan ini agar proyek bisa dipantau tanpa login.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-2">
+            <Input
+              readOnly
+              aria-label="Link proyek"
+              value={shareLink ?? ''}
+              onFocus={event => event.currentTarget.select()}
+            />
+            <Button onClick={handleCopyShareLink}>Salin</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </SimpleLayout>
   );
 }

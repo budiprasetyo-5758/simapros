@@ -38,8 +38,8 @@ export function SimpleLayout({ children }: SimpleLayoutProps) {
     }
   }, [authLoading, user, isEmailVerified, navigate]);
 
-  // Super Admin uses sidebar layout
-  if (isSuperAdmin) {
+  // Super Admin and Project Executor use sidebar layout
+  if (isSuperAdmin || isProjectExecutor) {
     return <AdminSidebarLayout>{children}</AdminSidebarLayout>;
   }
 
@@ -48,25 +48,10 @@ export function SimpleLayout({ children }: SimpleLayoutProps) {
     navigate('/auth');
   };
 
-  const getRoleDisplay = () => {
-    if (isProjectExecutor) return 'Eksekutor';
-    return 'User';
-  };
-
-  const getNavItems = () => {
-    if (isProjectExecutor) {
-      return [
-        { title: 'Kelola Proyek', icon: ClipboardList, path: '/' },
-        { title: 'Ajukan Proyek', icon: FileText, path: '/submit' },
-      ];
-    }
-    return [
-      { title: 'Dashboard', icon: Home, path: '/' },
-      { title: 'Ajukan Proyek', icon: FileText, path: '/submit' },
-    ];
-  };
-
-  const navItems = getNavItems();
+  const navItems = [
+    { title: 'Dashboard', icon: Home, path: '/' },
+    { title: 'Ajukan Proyek', icon: FileText, path: '/submit' },
+  ];
 
   return (
     <div className="min-h-screen bg-background">
@@ -100,7 +85,7 @@ export function SimpleLayout({ children }: SimpleLayoutProps) {
                 <UserCog className="w-5 h-5" />
                 <div className="text-sm">
                   <p className="font-medium">{profile?.name || 'User'}</p>
-                  <p className="text-xs opacity-80">{getRoleDisplay()}</p>
+                  <p className="text-xs opacity-80">User</p>
                 </div>
               </Link>
               <Button 

@@ -210,15 +210,19 @@ test('bukti wajib mulai skor 7, tidak untuk skor 6', () => {
   assert.equal(sop.SOP_EVIDENCE_MIN_SCORE, 7);
 });
 
-test('catatan probing wajib untuk penilaian Tahap 2, tidak untuk mandatory', () => {
-  const errors = sop.getSopValidationErrors(completeDraft({
-    probing: { date: '', participants: '', notes: '' },
-  }));
-  assert.ok(errors.some((error) => error.includes('Catatan hasil probing')));
+test('catatan probing tidak lagi wajib diisi', () => {
+  const draft = completeDraft({ probing: { date: '', participants: '', notes: '' } });
+  assert.deepEqual(sop.getSopValidationErrors(draft), []);
+  assert.ok(sop.toSopAssessmentSubmission(draft, decision()));
+});
 
-  const mandatory = mandatoryDraft();
-  assert.equal(mandatory.probing.notes, '');
-  assert.deepEqual(sop.getSopValidationErrors(mandatory), []);
+test('konteks penilaian dan dasar effort boleh kosong selama skor terisi', () => {
+  const draft = completeDraft({ justifications: {} });
+  assert.deepEqual(sop.getSopValidationErrors(draft), []);
+  assert.ok(sop.toSopAssessmentSubmission(draft, decision()));
+
+  const missingScore = completeDraft({ scores: { ...allScores(5), k2: undefined } });
+  assert.ok(sop.getSopValidationErrors(missingScore).some((error) => error.includes('kriteria belum dinilai')));
 });
 
 test('effort menggeser kuadran dan Priority Index tetapi tidak menggeser Total Skor', () => {
