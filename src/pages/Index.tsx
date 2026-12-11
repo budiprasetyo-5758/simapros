@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { SimpleLayout } from "@/components/layout/SimpleLayout";
 import { StatsCard } from "@/components/dashboard/StatsCard";
-import { ProjectCard } from "@/components/dashboard/ProjectCard";
+import { ProjectCard, priorityConfig } from "@/components/dashboard/ProjectCard";
 import { useAuth } from "@/hooks/useAuth";
 import { useProjects } from "@/hooks/useProjects";
 import { useMasterProyek } from "@/hooks/useMasterProyek";
 import { useEditRequestCounts } from "@/hooks/useEditRequestCounts";
-import { FileText, FolderKanban, Calendar, TrendingUp, BarChart3, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, Share2, Link2, Copy, Check, X, Clock } from "lucide-react";
+import { FileText, FolderKanban, Calendar, TrendingUp, BarChart3, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, Share2, Link2, Copy, Check, X, Clock, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -98,6 +99,29 @@ const assessmentLaneRank = (project: Project) => {
 };
 
 type DashboardSort = 'priority' | 'score_desc' | 'newest' | 'deadline';
+const PAGE_SIZE = 8;
+
+function Pager({ page, totalPages, total, onChange }: { page: number; totalPages: number; total: number; onChange: (page: number) => void }) {
+  if (totalPages <= 1) return null;
+  return (
+    <div className="flex items-center justify-between pt-2">
+      <p className="text-sm text-muted-foreground">
+        Menampilkan {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} dari {total} proyek
+      </p>
+      <div className="flex items-center gap-2">
+        <Button variant="outline" size="sm" onClick={() => onChange(page - 1)} disabled={page === 1}>
+          Sebelumnya
+        </Button>
+        <span className="text-sm text-muted-foreground">
+          {page} / {totalPages}
+        </span>
+        <Button variant="outline" size="sm" onClick={() => onChange(page + 1)} disabled={page === totalPages}>
+          Berikutnya
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export default function Index() {
   const navigate = useNavigate();
@@ -114,6 +138,12 @@ export default function Index() {
   const [showAllOverdueTasks, setShowAllOverdueTasks] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityDecisionProject, setPriorityDecisionProject] = useState<Project | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+
+// kembali ke halaman 1 saat urutan, filter, atau pencarian berubah
+useEffect(() => {
+  setCurrentPage(1);
+}, [sortBy, picFilter, masterFilter, progressFilter, searchQuery]);
   const { toast } = useToast();
 
   // Share dashboard state
@@ -380,6 +410,12 @@ export default function Index() {
         return compareByPriority(a, b);
     }
   });
+    const totalPages = Math.max(1, Math.ceil(sortedActiveProjects.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedActiveProjects = sortedActiveProjects.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE
+  );
 
   // Get role-specific welcome message
   const getWelcomeMessage = () => {
@@ -461,6 +497,16 @@ export default function Index() {
   // Executor-specific view
   if (isProjectExecutor && !isSuperAdmin) {
     const { upcomingDeadlines, overdueProjects, projectsByMaster } = getExecutorStats();
+
+    const remainingActiveProjects = sortedActiveProjects.filter(
+      p => !overdueProjects.includes(p) && !upcomingDeadlines.includes(p)
+    );
+    const execTotalPages = Math.max(1, Math.ceil(remainingActiveProjects.length / PAGE_SIZE));
+    const execSafePage = Math.min(currentPage, execTotalPages);
+    const pagedRemainingActiveProjects = remainingActiveProjects.slice(
+      (execSafePage - 1) * PAGE_SIZE,
+      execSafePage * PAGE_SIZE
+    );
 
     return (
       <SimpleLayout>
@@ -794,9 +840,7 @@ export default function Index() {
           {activeProjects.length > 0 ? (
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {sortedActiveProjects
-                  .filter(p => !overdueProjects.includes(p) && !upcomingDeadlines.includes(p))
-                  .map((project) => (
+                {pagedRemainingActiveProjects.map((project) => (
                     <ProjectCard
                       key={project.id}
                       project={project}
@@ -807,6 +851,7 @@ export default function Index() {
                     />
                   ))}
               </div>
+              <Pager page={execSafePage} totalPages={execTotalPages} total={remainingActiveProjects.length} onChange={setCurrentPage} />
             </div>
           ) : (
             <div className="bg-card border border-border rounded-2xl p-12 text-center">
@@ -991,7 +1036,24 @@ export default function Index() {
         {activeProjects.length > 0 && (
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <h2 className="text-lg font-semibold">Proyek Aktif ({activeProjects.length})</h2>
+              <h2 className="text-lg font-semibold flex items-center gap-1.5">
+                Proyek Aktif ({activeProjects.length})
+                <HoverCard>
+                  <HoverCardTrigger asChild>
+                    <button type="button" aria-label="Keterangan warna prioritas" className="text-muted-foreground hover:text-foreground">
+                      <Info className="w-4 h-4" />
+                    </button>
+                  </HoverCardTrigger>
+                  <HoverCardContent className="w-auto flex flex-col items-start gap-2">
+                    <p className="text-sm font-medium">Keterangan warna prioritas</p>
+                    {(Object.keys(priorityConfig) as Array<keyof typeof priorityConfig>).map((p) => (
+                      <Badge key={p} variant="outline" className={`text-xs ${priorityConfig[p].className}`}>
+                        Prioritas lama: {priorityConfig[p].label}
+                      </Badge>
+                    ))}
+                  </HoverCardContent>
+                </HoverCard>
+              </h2>
               <div className="flex flex-col sm:flex-row gap-2">
                 <Select value={sortBy} onValueChange={(value) => setSortBy(value as DashboardSort)}>
                   <SelectTrigger className="w-full sm:w-[180px]">
@@ -1030,17 +1092,19 @@ export default function Index() {
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {sortedActiveProjects.map((project) => (
+                            {pagedActiveProjects.map((project) => (
                 <ProjectCard
                   key={project.id}
                   project={project}
                   showAdminNote={false}
                   compact
                   editRequestCount={getCount(project.id).total}
-                  showObstaclesPreview={isSuperAdmin}
+                                    showObstaclesPreview={isSuperAdmin}
                 />
               ))}
             </div>
+
+            <Pager page={safePage} totalPages={totalPages} total={sortedActiveProjects.length} onChange={setCurrentPage} />
           </div>
         )}
 

@@ -22,7 +22,6 @@ import { SpreadsheetGantt } from '@/components/project/SpreadsheetGantt';
 
 import { DailyReportDialog } from '@/components/project/DailyReportDialog';
 import { DailyReportsView } from '@/components/project/DailyReportsView';
-import { ProgressOverrideDialog } from '@/components/project/ProgressOverrideDialog';
 import { ProjectAssignmentDialog } from '@/components/project/ProjectAssignmentDialog';
 import { UnitKerjaAssignmentDialog } from '@/components/project/UnitKerjaAssignmentDialog';
 import { ProjectDocumentsSection } from '@/components/project/ProjectDocumentsSection';
@@ -32,7 +31,7 @@ import { UserEditRequestDialog } from '@/components/project/UserEditRequestDialo
 import { useProjectUnitKerjaAssignments } from '@/hooks/useProjectUnitKerjaAssignments';
 import { MonevSummarySection } from '@/components/project/MonevSummarySection';
 import { KendalaSection } from '@/components/project/KendalaSection';
-import { Project, ProjectStage, StageNotes, GanttTask, ProjectProgressStatus } from '@/types/project';
+import { Project, ProjectStage, StageNotes, ProjectProgressStatus } from '@/types/project';
 import { useTaskEditRequests } from '@/hooks/useTaskEditRequests';
 import {
   Urgency,
@@ -108,11 +107,9 @@ export default function ProjectDetail() {
   const [showEditRequestDialog, setShowEditRequestDialog] = useState(false);
 
   const [showDailyReportDialog, setShowDailyReportDialog] = useState(false);
-  const [showProgressOverrideDialog, setShowProgressOverrideDialog] = useState(false);
   const [showAssignmentDialog, setShowAssignmentDialog] = useState(false);
   const [showUnitKerjaAssignmentDialog, setShowUnitKerjaAssignmentDialog] = useState(false);
   const { assignments: unitKerjaAssignments } = useProjectUnitKerjaAssignments(id || '');
-  const [selectedTaskForOverride, setSelectedTaskForOverride] = useState<GanttTask | null>(null);
   const [dailyReportsKey, setDailyReportsKey] = useState(0);
   const [editForm, setEditForm] = useState({
     title: '',
@@ -986,8 +983,8 @@ export default function ProjectDetail() {
           </Card>
         )}
 
-        {/* Task Tracker & Timeline - Only for approved projects */}
-        {project.status === 'approved' && (
+        {/* Task Tracker & Timeline - approved and active projects */}
+        {(project.status === 'approved' || project.status === 'active') && (
           <Tabs defaultValue="tracker" className="w-full">
             <TabsList className="grid w-full grid-cols-3">
               <TabsTrigger value="tracker">Task Tracker</TabsTrigger>
@@ -1032,47 +1029,6 @@ export default function ProjectDetail() {
                   )}
                 </CardContent>
               </Card>
-
-              {/* Super Admin: Manual Progress Override Section */}
-              {isSuperAdmin && tasks.length > 0 && (
-                <Card className="mt-4">
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <Edit2 className="w-5 h-5" />
-                      Override Progress
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-sm text-muted-foreground mb-4">
-                      Klik task untuk mengubah progress secara manual jika diperlukan.
-                    </p>
-                    <div className="grid gap-2">
-                      {tasks.map(task => {
-                        const extendedTask = task as GanttTask & { progress_override?: number };
-                        const hasOverride = extendedTask.progress_override !== null && extendedTask.progress_override !== undefined;
-                        return (
-                          <button
-                            key={task.id}
-                            className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50 text-left transition-colors"
-                            onClick={() => {
-                              setSelectedTaskForOverride(task);
-                              setShowProgressOverrideDialog(true);
-                            }}
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="text-xs text-muted-foreground">{task.wbs_number}</span>
-                              <span className="font-medium">{task.name}</span>
-                            </div>
-                            <Badge variant={hasOverride ? "default" : "outline"}>
-                              {hasOverride ? 'Override: ' : 'Progress: '}{task.progress}%
-                            </Badge>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
             </TabsContent>
 
             <TabsContent value="reports" className="mt-4">
@@ -1136,19 +1092,6 @@ export default function ProjectDetail() {
           projectId={project.id}
           onReportSubmitted={() => {
             setDailyReportsKey(prev => prev + 1);
-          }}
-        />
-      )}
-
-      {/* Progress Override Dialog for Super Admin */}
-      {selectedTaskForOverride && (
-        <ProgressOverrideDialog
-          open={showProgressOverrideDialog}
-          onOpenChange={setShowProgressOverrideDialog}
-          task={selectedTaskForOverride}
-          onProgressUpdated={() => {
-            setShowProgressOverrideDialog(false);
-            setSelectedTaskForOverride(null);
           }}
         />
       )}
