@@ -1103,24 +1103,6 @@ useEffect(() => {
               {/* Kanan: Filter Urutkan, PIC, dan Kategori */}
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <h2 className="text-lg font-semibold flex items-center gap-1.5">
-                Proyek Aktif ({activeProjects.length})
-                <HoverCard>
-                  <HoverCardTrigger asChild>
-                    <button type="button" aria-label="Keterangan warna prioritas" className="text-muted-foreground hover:text-foreground">
-                      <Info className="w-4 h-4" />
-                    </button>
-                  </HoverCardTrigger>
-                  <HoverCardContent className="w-auto flex flex-col items-start gap-2">
-                    <p className="text-sm font-medium">Keterangan warna prioritas</p>
-                    {(Object.keys(priorityConfig) as Array<keyof typeof priorityConfig>).map((p) => (
-                      <Badge key={p} variant="outline" className={`text-xs ${priorityConfig[p].className}`}>
-                        Prioritas lama: {priorityConfig[p].label}
-                      </Badge>
-                    ))}
-                  </HoverCardContent>
-                </HoverCard>
-              </h2>
               <h2 className="text-lg font-semibold">
                 Proyek Aktif ({activeProjects.length})
               </h2>
