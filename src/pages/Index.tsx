@@ -141,6 +141,23 @@ export default function Index() {
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityDecisionProject, setPriorityDecisionProject] = useState<Project | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  // Proyek eksekutor dibatasi ke yang di-assign atau yang ia buat sendiri.
+  const [assignedProjectIds, setAssignedProjectIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!user || !isProjectExecutor || isSuperAdmin) return;
+    let cancelled = false;
+    supabase
+      .from("project_assignments")
+      .select("project_id")
+      .eq("user_id", user.id)
+      .then(({ data }) => {
+        if (!cancelled) setAssignedProjectIds(new Set((data ?? []).map((row) => row.project_id)));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isProjectExecutor, isSuperAdmin]);
 
 // kembali ke halaman 1 saat urutan, filter, atau pencarian berubah
 useEffect(() => {
@@ -257,11 +274,14 @@ useEffect(() => {
 
   if (!user) return null;
 
-  // For project executors, only show approved/active projects
+  // For project executors, only show approved/active projects they created or are assigned to
   // For super admins, show all projects
   // For regular users, show their own projects (handled by RLS)
   const displayProjects = isProjectExecutor && !isSuperAdmin
-    ? projects.filter(p => p.status === 'approved' || p.status === 'active')
+    ? projects.filter(p =>
+        (p.status === 'approved' || p.status === 'active') &&
+        (p.requester_id === user.id || assignedProjectIds.has(p.id))
+      )
     : projects;
 
   // Apply search filter
