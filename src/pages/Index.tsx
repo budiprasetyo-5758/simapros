@@ -874,32 +874,71 @@ useEffect(() => {
         <div className="bg-card border border-border rounded-2xl p-6">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
-              <h1 className="text-2xl font-bold text-card-foreground mb-2">Selamat Datang, {profile?.name || "User"}!</h1>
+              <h1 className="text-2xl font-bold text-card-foreground mb-2">
+                Selamat Datang, {profile?.name || "User"}!
+              </h1>
               <p className="text-muted-foreground">{getWelcomeMessage()}</p>
             </div>
             {isSuperAdmin && (
               <div className="relative">
-                <Button onClick={() => setShowSharePopover(!showSharePopover)} className="gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md">
+                <Button
+                  onClick={() => setShowSharePopover(!showSharePopover)}
+                  className="gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md"
+                >
                   <Share2 className="w-4 h-4" /> Share Dashboard
                 </Button>
                 {showSharePopover && (
                   <div className="absolute right-0 top-full mt-2 w-80 bg-card border border-border rounded-xl shadow-xl z-50 p-4">
                     <div className="flex items-center justify-between mb-3">
-                      <h3 className="font-semibold text-sm">Link Monitoring Proyek</h3>
-                      <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setShowSharePopover(false)}><X className="w-3.5 h-3.5" /></Button>
+                      <h3 className="font-semibold text-sm">
+                        Link Monitoring Proyek
+                      </h3>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6"
+                        onClick={() => setShowSharePopover(false)}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </Button>
                     </div>
-                    <p className="text-xs text-muted-foreground mb-3">Bagikan link ini agar atasan bisa memantau proyek tanpa login.</p>
-                    <Button onClick={handleGenerateMonitoringLink} disabled={generatingLink} className="w-full mb-3 gap-2" size="sm">
-                      <Link2 className="w-4 h-4" /> {generatingLink ? 'Membuat...' : 'Buat Link Baru'}
+                    <p className="text-xs text-muted-foreground mb-3">
+                      Bagikan link ini agar atasan bisa memantau proyek tanpa
+                      login.
+                    </p>
+                    <Button
+                      onClick={handleGenerateMonitoringLink}
+                      disabled={generatingLink}
+                      className="w-full mb-3 gap-2"
+                      size="sm"
+                    >
+                      <Link2 className="w-4 h-4" />{" "}
+                      {generatingLink ? "Membuat..." : "Buat Link Baru"}
                     </Button>
                     {monitoringLinks.length > 0 && (
                       <div className="space-y-2 max-h-40 overflow-y-auto">
-                        {monitoringLinks.map(link => (
-                          <div key={link.id} className="flex items-center gap-2 p-2 bg-muted/50 rounded-lg">
-                            <p className="text-[10px] text-muted-foreground font-mono truncate flex-1">/monitor/{link.token.slice(0, 8)}...</p>
-                            <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => handleCopyMonitoringLink(link.token, link.id)}>
-                              {shareCopied === link.id ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                              {shareCopied === link.id ? 'Disalin' : 'Salin'}
+                        {monitoringLinks.map((link) => (
+                          <div
+                            key={link.id}
+                            className="flex items-center gap-2 p-2 bg-muted/50 rounded-lg"
+                          >
+                            <p className="text-[10px] text-muted-foreground font-mono truncate flex-1">
+                              /monitor/{link.token.slice(0, 8)}...
+                            </p>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 gap-1 text-xs"
+                              onClick={() =>
+                                handleCopyMonitoringLink(link.token, link.id)
+                              }
+                            >
+                              {shareCopied === link.id ? (
+                                <Check className="w-3 h-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              {shareCopied === link.id ? "Disalin" : "Salin"}
                             </Button>
                           </div>
                         ))}
@@ -925,47 +964,58 @@ useEffect(() => {
 
         {/* Stats Cards - Total + Progress Status */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Card>
+          <Card
+            className={`cursor-pointer transition-all ${progressFilter === "all" ? "ring-2 ring-primary" : ""}`}
+            onClick={() => setProgressFilter("all")}
+          >
             <CardContent className="p-4 flex items-center gap-3">
               <FolderKanban className="w-8 h-8 text-primary" />
               <div>
                 <div className="text-2xl font-bold">{stats.total}</div>
-                <div className="text-xs text-muted-foreground">Total Proyek</div>
+                <div className="text-xs text-muted-foreground">
+                  Total Proyek
+                </div>
               </div>
             </CardContent>
           </Card>
           <Card
-            className={`cursor-pointer transition-all ${progressFilter === 'in_progress' ? 'ring-2 ring-success' : ''}`}
-            onClick={() => setProgressFilter(progressFilter === 'in_progress' ? 'all' : 'in_progress')}
+            className={`cursor-pointer transition-all ${progressFilter === "in_progress" ? "ring-2 ring-success" : ""}`}
+            onClick={() => setProgressFilter("in_progress")}
           >
             <CardContent className="p-4 flex items-center gap-3">
               <PlayCircle className="w-8 h-8 text-success" />
               <div>
-                <div className="text-2xl font-bold">{progressCounts.in_progress}</div>
+                <div className="text-2xl font-bold">
+                  {progressCounts.in_progress}
+                </div>
                 <div className="text-xs text-muted-foreground">Aktif</div>
               </div>
             </CardContent>
           </Card>
           <Card
-            className={`cursor-pointer transition-all ${progressFilter === 'on_hold' ? 'ring-2 ring-warning' : ''}`}
-            onClick={() => setProgressFilter(progressFilter === 'on_hold' ? 'all' : 'on_hold')}
+            className={`cursor-pointer transition-all ${progressFilter === "on_hold" ? "ring-2 ring-warning" : ""}`}
+            onClick={() => setProgressFilter("on_hold")}
           >
             <CardContent className="p-4 flex items-center gap-3">
               <PauseCircle className="w-8 h-8 text-warning" />
               <div>
-                <div className="text-2xl font-bold">{progressCounts.on_hold}</div>
+                <div className="text-2xl font-bold">
+                  {progressCounts.on_hold}
+                </div>
                 <div className="text-xs text-muted-foreground">Pending</div>
               </div>
             </CardContent>
           </Card>
           <Card
-            className={`cursor-pointer transition-all ${progressFilter === 'completed' ? 'ring-2 ring-primary' : ''}`}
-            onClick={() => setProgressFilter(progressFilter === 'completed' ? 'all' : 'completed')}
+            className={`cursor-pointer transition-all ${progressFilter === "completed" ? "ring-2 ring-primary" : ""}`}
+            onClick={() => setProgressFilter("completed")}
           >
             <CardContent className="p-4 flex items-center gap-3">
               <CheckCircle2 className="w-8 h-8 text-primary" />
               <div>
-                <div className="text-2xl font-bold">{progressCounts.completed}</div>
+                <div className="text-2xl font-bold">
+                  {progressCounts.completed}
+                </div>
                 <div className="text-xs text-muted-foreground">Selesai</div>
               </div>
             </CardContent>
@@ -974,7 +1024,11 @@ useEffect(() => {
 
         {/* Only regular users can submit new projects */}
         {isRegularUser && (
-          <Button size="lg" onClick={() => navigate("/submit")} className="gap-2">
+          <Button
+            size="lg"
+            onClick={() => navigate("/submit")}
+            className="gap-2"
+          >
             <FileText className="w-5 h-5" />
             Ajukan Proyek Baru
           </Button>
@@ -989,7 +1043,11 @@ useEffect(() => {
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {revisionProjects.map((project) => (
                 <div key={project.id}>
-                  <ProjectCard project={project} compact editRequestCount={getCount(project.id).total} />
+                  <ProjectCard
+                    project={project}
+                    compact
+                    editRequestCount={getCount(project.id).total}
+                  />
                   <Button
                     variant="outline"
                     size="sm"
@@ -1012,13 +1070,18 @@ useEffect(() => {
               Menunggu Keputusan Anda ({deprioritizedProjects.length})
             </h2>
             <p className="text-sm text-muted-foreground -mt-2">
-              Steering Committee menetapkan pengajuan ini untuk ditunda. Tinjau snapshot penilaian dan
-              jadwal tindak lanjut HTO, lalu terima jadwal atau tarik pengajuan.
+              Steering Committee menetapkan pengajuan ini untuk ditunda. Tinjau
+              snapshot penilaian dan jadwal tindak lanjut HTO, lalu terima
+              jadwal atau tarik pengajuan.
             </p>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {deprioritizedProjects.map((project) => (
                 <div key={project.id}>
-                  <ProjectCard project={project} compact editRequestCount={getCount(project.id).total} />
+                  <ProjectCard
+                    project={project}
+                    compact
+                    editRequestCount={getCount(project.id).total}
+                  />
                   <Button
                     variant="outline"
                     size="sm"
@@ -1035,6 +1098,10 @@ useEffect(() => {
 
         {activeProjects.length > 0 && (
           <div className="space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              {/* Kiri & Tengah: Judul + Keterangan Warna */}
+              {/* Kanan: Filter Urutkan, PIC, dan Kategori */}
+            </div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <h2 className="text-lg font-semibold flex items-center gap-1.5">
                 Proyek Aktif ({activeProjects.length})
@@ -1054,8 +1121,30 @@ useEffect(() => {
                   </HoverCardContent>
                 </HoverCard>
               </h2>
+              <h2 className="text-lg font-semibold">
+                Proyek Aktif ({activeProjects.length})
+              </h2>
+
+              {/* Keterangan / Legenda Warna */}
+              <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-gray-400 inline-block" />
+                  <span>Lama</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block" />
+                  <span>Sedang / Pending</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-800 inline-block" />
+                  <span>Tinggi</span>
+                </div>
+              </div>
               <div className="flex flex-col sm:flex-row gap-2">
-                <Select value={sortBy} onValueChange={(value) => setSortBy(value as DashboardSort)}>
+                <Select
+                  value={sortBy}
+                  onValueChange={(value) => setSortBy(value as DashboardSort)}
+                >
                   <SelectTrigger className="w-full sm:w-[180px]">
                     <SelectValue placeholder="Urutkan" />
                   </SelectTrigger>
@@ -1073,7 +1162,9 @@ useEffect(() => {
                   <SelectContent>
                     <SelectItem value="all">Semua PIC</SelectItem>
                     {picOptions.map((mp) => (
-                      <SelectItem key={mp.id} value={mp.name}>{mp.name}</SelectItem>
+                      <SelectItem key={mp.id} value={mp.name}>
+                        {mp.name}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -1084,7 +1175,9 @@ useEffect(() => {
                   <SelectContent>
                     <SelectItem value="all">Semua Kategori</SelectItem>
                     {masterProyek.map((mp) => (
-                      <SelectItem key={mp.id} value={mp.id}>{mp.name}</SelectItem>
+                      <SelectItem key={mp.id} value={mp.id}>
+                        {mp.name}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -1111,7 +1204,9 @@ useEffect(() => {
         {/* Only show pending projects to users and super admins */}
         {(isSuperAdmin || isRegularUser) && pendingProjects.length > 0 && (
           <div className="space-y-4">
-            <h2 className="text-lg font-semibold">Menunggu Persetujuan ({pendingProjects.length})</h2>
+            <h2 className="text-lg font-semibold">
+              Menunggu Persetujuan ({pendingProjects.length})
+            </h2>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {pendingProjects.map((project) => (
                 <ProjectCard

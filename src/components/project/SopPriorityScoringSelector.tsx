@@ -308,13 +308,10 @@ export function SopPriorityScoringSelector({
                 <span className="space-y-1">
                   <span className={cn(
                     'inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold',
-                    value.effort === option.score
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-muted',
                   )}>
                     Skor {option.score}
                   </span>
-                  <span className="block text-xs font-normal leading-relaxed text-muted-foreground">
+                  <span className="block text-xs font-normal leading-relaxed text-color-foreground">
                     {option.description}
                   </span>
                 </span>

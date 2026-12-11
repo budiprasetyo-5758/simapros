@@ -53,7 +53,7 @@ export default function AdminSubmitProject() {
       navigate('/');
     }
   }, [user, authLoading, isSuperAdmin, navigate]);
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent, skipEvaluation = false) => {
     e.preventDefault();
     const validation = validateProjectForm(formData);
     if (!validation.success) {
@@ -85,9 +85,10 @@ export default function AdminSubmitProject() {
     setIsSubmitting(true);
     const validatedData = validation.data!;
 
-    // Semua usulan, termasuk yang dibuat atas nama unit oleh Super Admin,
-    // wajib melewati penilaian Tier 2 sebelum masuk portofolio eksekusi.
+    // "Buat & Evaluasi" masuk antrean Tier 2. Tombol "Buat" menerbitkan
+    // langsung, khusus Super Admin (dijaga trigger protect_project_status_governance).
     const {
+      data,
       error
     } = await supabase.from('projects').insert({
       title: validatedData.title,
@@ -99,17 +100,25 @@ export default function AdminSubmitProject() {
       master_proyek_id: formData.master_proyek_id,
       requester_id: user!.id,
       requester_name: formData.requester_name,
-      status: 'pending',
+      status: skipEvaluation ? 'approved' : 'pending',
       project_stage: 'planning',
       pic: formData.pic
-    });
+    }).select('id').single();
     setIsSubmitting(false);
     if (!error) {
-      toast({
-        title: 'Usulan Proyek Berhasil Dibuat',
-        description: 'Usulan masuk antrean evaluasi Tier 2 untuk dinilai dan diputuskan.'
-      });
-      navigate('/approval');
+      if (skipEvaluation) {
+        toast({
+          title: 'Proyek Berhasil Dibuat',
+          description: 'Proyek langsung masuk portofolio tanpa evaluasi Tier 2.'
+        });
+        navigate(`/project/${data.id}`);
+      } else {
+        toast({
+          title: 'Usulan Proyek Berhasil Dibuat',
+          description: 'Usulan masuk antrean evaluasi Tier 2 untuk dinilai dan diputuskan.'
+        });
+        navigate('/approval');
+      }
     } else {
       toast({
         title: 'Gagal Membuat Proyek',
@@ -146,7 +155,7 @@ export default function AdminSubmitProject() {
 
           <div className="bg-warning/10 border border-warning/30 rounded-lg p-4 mb-6">
             <p className="text-sm text-secondary-foreground">
-              <strong>Catatan:</strong> Usulan yang dibuat melalui form ini berstatus <strong>Menunggu Evaluasi</strong>. Proyek baru dapat masuk portofolio setelah scoring K1-K7, pemeriksaan gate, dan keputusan formal dicatat.
+              <strong>Catatan:</strong> <strong>Buat &amp; Evaluasi</strong> menyimpan usulan sebagai <strong>Menunggu Evaluasi</strong> (scoring K1-K7, pemeriksaan gate, keputusan formal). <strong>Buat</strong> langsung menerbitkan proyek ke portofolio tanpa evaluasi Tier 2.
             </p>
           </div>
 
@@ -246,9 +255,12 @@ export default function AdminSubmitProject() {
               <p className="text-xs text-muted-foreground">{formData.description.length}/5000 karakter</p>
             </div>
 
-            <div className="flex gap-4 pt-4">
-              <Button type="submit" className="flex-1 h-12 text-base" disabled={isSubmitting}>
-                {isSubmitting ? 'Membuat Usulan...' : 'Buat & Evaluasi Usulan'}
+            <div className="flex flex-col gap-3 pt-4 sm:flex-row">
+              <Button type="button" onClick={e => handleSubmit(e, true)} disabled={isSubmitting} className="h-12 sm:flex-1">
+                Buat
+              </Button>
+              <Button type="submit" className="h-12 sm:flex-1" disabled={isSubmitting}>
+                {isSubmitting ? 'Menyimpan...' : 'Buat & Evaluasi'}
               </Button>
               <Button type="button" variant="outline" onClick={() => navigate('/')} className="h-12">
                 Batal
