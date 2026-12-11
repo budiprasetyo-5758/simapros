@@ -99,6 +99,8 @@ const assessmentLaneRank = (project: Project) => {
 };
 
 type DashboardSort = 'priority' | 'score_desc' | 'newest' | 'deadline';
+type ExecutorCardFilter = 'all' | 'deadline' | 'unfinished' | 'completed';
+const PAGE_SIZE = 8;
 
 // Kelipatan 12 agar baris card genap: 3 card/baris (executor) dan 4 card/baris.
 const PAGE_SIZE_OPTIONS = [12, 24, 36, 48];
@@ -185,6 +187,7 @@ export default function Index() {
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityDecisionProject, setPriorityDecisionProject] = useState<Project | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [executorCardFilter, setExecutorCardFilter] = useState<ExecutorCardFilter>("all");
   // Proyek eksekutor dibatasi ke yang di-assign atau yang ia buat sendiri.
   const [assignedProjectIds, setAssignedProjectIds] = useState<Set<string>>(new Set());
 
