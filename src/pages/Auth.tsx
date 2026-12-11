@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
@@ -112,14 +111,6 @@ export default function Auth() {
           variant: 'destructive',
         });
       } else {
-        // Send welcome email
-        try {
-          await supabase.functions.invoke('send-welcome-email', {
-            body: { email: email.trim(), name: name.trim() },
-          });
-        } catch (e) {
-          console.error('Failed to send welcome email:', e);
-        }
         sessionStorage.setItem('pendingVerificationEmail', email.trim());
         navigate('/verification-pending', { state: { email: email.trim() } });
       }

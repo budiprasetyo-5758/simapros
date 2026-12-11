@@ -2,20 +2,21 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { SimpleLayout } from "@/components/layout/SimpleLayout";
 import { StatsCard } from "@/components/dashboard/StatsCard";
-import { ProjectCard } from "@/components/dashboard/ProjectCard";
+import { ProjectCard, priorityConfig } from "@/components/dashboard/ProjectCard";
 import { useAuth } from "@/hooks/useAuth";
 import { useProjects } from "@/hooks/useProjects";
 import { useMasterProyek } from "@/hooks/useMasterProyek";
 import { useEditRequestCounts } from "@/hooks/useEditRequestCounts";
-import { FileText, FolderKanban, Calendar, TrendingUp, BarChart3, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Share2, Link2, Copy, Check, X, Clock } from "lucide-react";
+import { FileText, FolderKanban, Calendar, TrendingUp, BarChart3, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Share2, Link2, Copy, Check, X, Clock, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { format, isAfter, isBefore, addDays } from "date-fns";
+import { format, isBefore, addDays } from "date-fns";
 import { id } from "date-fns/locale";
 import { ProjectProgressStatus, Project, GanttTask } from "@/types/project";
 import type { PriorityFinalDecision, PriorityRecommendation } from "@/types/priorityAssessment";
@@ -183,6 +184,29 @@ export default function Index() {
   const [showAllOverdueTasks, setShowAllOverdueTasks] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityDecisionProject, setPriorityDecisionProject] = useState<Project | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  // Proyek eksekutor dibatasi ke yang di-assign atau yang ia buat sendiri.
+  const [assignedProjectIds, setAssignedProjectIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!user || !isProjectExecutor || isSuperAdmin) return;
+    let cancelled = false;
+    supabase
+      .from("project_assignments")
+      .select("project_id")
+      .eq("user_id", user.id)
+      .then(({ data }) => {
+        if (!cancelled) setAssignedProjectIds(new Set((data ?? []).map((row) => row.project_id)));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isProjectExecutor, isSuperAdmin]);
+
+// kembali ke halaman 1 saat urutan, filter, atau pencarian berubah
+useEffect(() => {
+  setCurrentPage(1);
+}, [sortBy, picFilter, masterFilter, progressFilter, searchQuery, executorCardFilter]);
   const { toast } = useToast();
 
   // Semua daftar card memakai kunci reset yang sama agar pagination kembali ke
@@ -298,11 +322,14 @@ export default function Index() {
 
   if (!user) return null;
 
-  // For project executors, only show approved/active projects
+  // For project executors, only show approved/active projects they created or are assigned to
   // For super admins, show all projects
   // For regular users, show their own projects (handled by RLS)
   const displayProjects = isProjectExecutor && !isSuperAdmin
-    ? projects.filter(p => p.status === 'approved' || p.status === 'active')
+    ? projects.filter(p =>
+        (p.status === 'approved' || p.status === 'active') &&
+        (p.requester_id === user.id || assignedProjectIds.has(p.id))
+      )
     : projects;
 
   // Apply search filter
@@ -453,6 +480,12 @@ export default function Index() {
         return compareByPriority(a, b);
     }
   });
+    const totalPages = Math.max(1, Math.ceil(sortedActiveProjects.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedActiveProjects = sortedActiveProjects.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE
+  );
 
   // Get role-specific welcome message
   const getWelcomeMessage = () => {
@@ -509,31 +542,70 @@ export default function Index() {
     });
   };
 
-  // Calculate executor-specific stats
-  const getExecutorStats = () => {
+  // Calculate executor-specific stats from the full executor scope, supaya angka
+  // kartu tidak berubah saat pencarian/filter daftar dipakai.
+  const getExecutorStats = (baseProjects: Project[]) => {
     const today = new Date();
-    const upcomingDeadlines = activeProjects.filter(p => {
+    const todayKey = format(today, 'yyyy-MM-dd');
+    const twoWeeksFromNowKey = format(addDays(today, 14), 'yyyy-MM-dd');
+
+    // Tenggat hari ini masih dihitung mendekati; lewat dari hari ini masuk overdue.
+    const upcomingDeadlines = baseProjects.filter(p => {
       if (!p.end_date) return false;
-      const endDate = new Date(p.end_date);
-      return isAfter(endDate, today) && isBefore(endDate, addDays(today, 14));
+      return p.end_date >= todayKey && p.end_date < twoWeeksFromNowKey;
     });
 
-    const overdueProjects = activeProjects.filter(p => {
+    const overdueProjects = baseProjects.filter(p => {
       if (!p.end_date) return false;
       return isBefore(new Date(p.end_date), today);
     });
 
-    const projectsByMaster = masterProyek.map(mp => ({
-      name: mp.name,
-      count: activeProjects.filter(p => p.master_proyek_id === mp.id).length
-    }));
-
-    return { upcomingDeadlines, overdueProjects, projectsByMaster };
+    return { upcomingDeadlines, overdueProjects };
   };
 
   // Executor-specific view
   if (isProjectExecutor && !isSuperAdmin) {
-    const { upcomingDeadlines, overdueProjects, projectsByMaster } = getExecutorStats();
+    // Angka kartu dihitung dari seluruh proyek eksekutor, bukan dari hasil filter.
+    const executorBaseProjects = displayProjects.filter(p => p.status === 'approved' || p.status === 'active');
+    const { upcomingDeadlines, overdueProjects } = getExecutorStats(executorBaseProjects);
+
+    const executorVisibleProjects = activeProjects.filter(p => {
+      switch (executorCardFilter) {
+        case 'deadline':
+          return upcomingDeadlines.includes(p);
+        case 'unfinished':
+          return p.progress_status !== 'completed';
+        case 'completed':
+          return p.progress_status === 'completed';
+        default:
+          return true;
+      }
+    });
+
+    const visibleUpcomingDeadlines = upcomingDeadlines.filter(p => executorVisibleProjects.includes(p));
+    const visibleOverdueProjects = overdueProjects.filter(p => executorVisibleProjects.includes(p));
+    const projectsByMaster = masterProyek.map(mp => ({
+      name: mp.name,
+      count: executorVisibleProjects.filter(p => p.master_proyek_id === mp.id).length,
+    }));
+    const unfinishedCount = executorBaseProjects.filter(p => p.progress_status !== 'completed').length;
+    const completedCount = executorBaseProjects.filter(p => p.progress_status === 'completed').length;
+    const remainingProjects = sortedActiveProjects.filter(p =>
+      executorVisibleProjects.includes(p) && !overdueProjects.includes(p) && !upcomingDeadlines.includes(p)
+    );
+
+    const selectExecutorCard = (filter: ExecutorCardFilter) => {
+      setExecutorCardFilter(filter);
+      setProgressFilter('all');
+    };
+
+    const remainingActiveProjects = remainingProjects;
+    const execTotalPages = Math.max(1, Math.ceil(remainingActiveProjects.length / PAGE_SIZE));
+    const execSafePage = Math.min(currentPage, execTotalPages);
+    const pagedRemainingActiveProjects = remainingActiveProjects.slice(
+      (execSafePage - 1) * PAGE_SIZE,
+      execSafePage * PAGE_SIZE
+    );
 
     return (
       <SimpleLayout>
@@ -555,69 +627,57 @@ export default function Index() {
             />
           </div>
 
-          {/* Quick Stats for Executor */}
+          {/* Quick Stats for Executor: kartu bisa diklik untuk memfilter daftar */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <Card className="border-primary/20 bg-primary/5">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                  <FolderKanban className="w-4 h-4" />
-                  Total Proyek Aktif
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-3xl font-bold text-primary">{activeProjects.length}</div>
-                <p className="text-xs text-muted-foreground mt-1">proyek yang perlu dikelola</p>
+            <Card
+              className={`cursor-pointer transition-all ${executorCardFilter === 'all' ? 'ring-2 ring-primary' : ''}`}
+              onClick={() => selectExecutorCard('all')}
+            >
+              <CardContent className="p-4 flex items-center gap-3">
+                <FolderKanban className="w-8 h-8 text-primary" />
+                <div>
+                  <div className="text-2xl font-bold">{executorBaseProjects.length}</div>
+                  <div className="text-xs text-muted-foreground">Total Proyek</div>
+                </div>
               </CardContent>
             </Card>
 
-            <Card className={overdueProjects.length > 0 ? "border-destructive/30 bg-destructive/5" : "border-success/20 bg-success/5"}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4" />
-                  Proyek Overdue
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className={`text-3xl font-bold ${overdueProjects.length > 0 ? 'text-destructive' : 'text-success'}`}>
-                  {overdueProjects.length}
+            <Card
+              className={`cursor-pointer transition-all ${executorCardFilter === 'deadline' ? 'ring-2 ring-warning' : ''}`}
+              onClick={() => selectExecutorCard('deadline')}
+            >
+              <CardContent className="p-4 flex items-center gap-3">
+                <Calendar className="w-8 h-8 text-warning" />
+                <div>
+                  <div className="text-2xl font-bold">{upcomingDeadlines.length}</div>
+                  <div className="text-xs text-muted-foreground">Proyek Mendekati Tenggat</div>
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {overdueProjects.length > 0 ? "proyek melewati deadline" : "semua tepat waktu"}
-                </p>
               </CardContent>
             </Card>
 
-            <Card className={overdueTasks.length > 0 ? "border-destructive/30 bg-destructive/5" : "border-success/20 bg-success/5"}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                  <ListTodo className="w-4 h-4" />
-                  Task Overdue
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className={`text-3xl font-bold ${overdueTasks.length > 0 ? 'text-destructive' : 'text-success'}`}>
-                  {overdueTasks.length}
+            <Card
+              className={`cursor-pointer transition-all ${executorCardFilter === 'unfinished' ? 'ring-2 ring-primary' : ''}`}
+              onClick={() => selectExecutorCard('unfinished')}
+            >
+              <CardContent className="p-4 flex items-center gap-3">
+                <ListTodo className="w-8 h-8 text-success" />
+                <div>
+                  <div className="text-2xl font-bold">{unfinishedCount}</div>
+                  <div className="text-xs text-muted-foreground">Proyek Belum Selesai</div>
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {overdueTasks.length > 0 ? "task melewati deadline" : "semua task tepat waktu"}
-                </p>
               </CardContent>
             </Card>
 
-            <Card className={upcomingDeadlines.length > 0 ? "border-warning/30 bg-warning/5" : "border-muted"}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                  <Calendar className="w-4 h-4" />
-                  Deadline 14 Hari
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className={`text-3xl font-bold ${upcomingDeadlines.length > 0 ? 'text-warning' : 'text-muted-foreground'}`}>
-                  {upcomingDeadlines.length}
+            <Card
+              className={`cursor-pointer transition-all ${executorCardFilter === 'completed' ? 'ring-2 ring-primary' : ''}`}
+              onClick={() => selectExecutorCard('completed')}
+            >
+              <CardContent className="p-4 flex items-center gap-3">
+                <CheckCircle2 className="w-8 h-8 text-primary" />
+                <div>
+                  <div className="text-2xl font-bold">{completedCount}</div>
+                  <div className="text-xs text-muted-foreground">Proyek Telah Selesai</div>
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {upcomingDeadlines.length > 0 ? "akan segera berakhir" : "tidak ada deadline dekat"}
-                </p>
               </CardContent>
             </Card>
           </div>
@@ -639,7 +699,7 @@ export default function Index() {
                       <span className="text-muted-foreground">{item.count} proyek</span>
                     </div>
                     <Progress
-                      value={activeProjects.length > 0 ? (item.count / activeProjects.length) * 100 : 0}
+                      value={executorVisibleProjects.length > 0 ? (item.count / executorVisibleProjects.length) * 100 : 0}
                       className="h-2"
                     />
                   </div>
@@ -670,7 +730,7 @@ export default function Index() {
                   <SelectItem value="deadline">Deadline Terdekat</SelectItem>
                 </SelectContent>
               </Select>
-              <Select value={progressFilter} onValueChange={setProgressFilter}>
+              <Select value={progressFilter} onValueChange={(value) => { setProgressFilter(value); setExecutorCardFilter('all'); }}>
                 <SelectTrigger className="w-full sm:w-[160px]">
                   <SelectValue placeholder="Status Progres" />
                 </SelectTrigger>
@@ -710,46 +770,6 @@ export default function Index() {
             </div>
           </div>
 
-          {/* Progress Status Summary */}
-          <div className="grid grid-cols-3 gap-3">
-            <Card
-              className={`cursor-pointer transition-all ${progressFilter === 'in_progress' ? 'ring-2 ring-success' : ''}`}
-              onClick={() => setProgressFilter(progressFilter === 'in_progress' ? 'all' : 'in_progress')}
-            >
-              <CardContent className="p-4 flex items-center gap-3">
-                <PlayCircle className="w-8 h-8 text-success" />
-                <div>
-                  <div className="text-2xl font-bold">{progressCounts.in_progress}</div>
-                  <div className="text-xs text-muted-foreground">Aktif</div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card
-              className={`cursor-pointer transition-all ${progressFilter === 'on_hold' ? 'ring-2 ring-warning' : ''}`}
-              onClick={() => setProgressFilter(progressFilter === 'on_hold' ? 'all' : 'on_hold')}
-            >
-              <CardContent className="p-4 flex items-center gap-3">
-                <PauseCircle className="w-8 h-8 text-warning" />
-                <div>
-                  <div className="text-2xl font-bold">{progressCounts.on_hold}</div>
-                  <div className="text-xs text-muted-foreground">Pending</div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card
-              className={`cursor-pointer transition-all ${progressFilter === 'completed' ? 'ring-2 ring-primary' : ''}`}
-              onClick={() => setProgressFilter(progressFilter === 'completed' ? 'all' : 'completed')}
-            >
-              <CardContent className="p-4 flex items-center gap-3">
-                <CheckCircle2 className="w-8 h-8 text-primary" />
-                <div>
-                  <div className="text-2xl font-bold">{progressCounts.completed}</div>
-                  <div className="text-xs text-muted-foreground">Selesai</div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
           {/* Overdue Tasks Alert */}
           {(() => {
             // Apply search and category filters to overdue tasks
@@ -765,6 +785,8 @@ export default function Index() {
             if (masterFilter !== "all") {
               filteredOverdueTasks = filteredOverdueTasks.filter(t => t.master_proyek_id === masterFilter);
             }
+            const visibleProjectIds = new Set(executorVisibleProjects.map(p => p.id));
+            filteredOverdueTasks = filteredOverdueTasks.filter(t => visibleProjectIds.has(t.project_id));
 
             const visibleTasks = showAllOverdueTasks ? filteredOverdueTasks : filteredOverdueTasks.slice(0, 3);
             const hasMore = filteredOverdueTasks.length > 3;
@@ -819,11 +841,11 @@ export default function Index() {
           })()}
 
           {/* Overdue Projects Alert */}
-          {overdueProjects.length > 0 && (
+          {visibleOverdueProjects.length > 0 && (
             <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-4">
               <h3 className="font-semibold text-destructive flex items-center gap-2 mb-3">
                 <AlertTriangle className="w-5 h-5" />
-                Proyek Melewati Deadline ({overdueProjects.length})
+                Proyek Melewati Deadline ({visibleOverdueProjects.length})
               </h3>
               <PaginatedProjectGrid
                 projects={overdueProjects}
@@ -843,11 +865,11 @@ export default function Index() {
           )}
 
           {/* Upcoming Deadlines */}
-          {upcomingDeadlines.length > 0 && (
+          {visibleUpcomingDeadlines.length > 0 && (
             <div className="bg-warning/10 border border-warning/30 rounded-xl p-4">
               <h3 className="font-semibold text-warning flex items-center gap-2 mb-3">
                 <Calendar className="w-5 h-5" />
-                Deadline Dalam 14 Hari ({upcomingDeadlines.length})
+                Deadline Dalam 14 Hari ({visibleUpcomingDeadlines.length})
               </h3>
               <PaginatedProjectGrid
                 projects={upcomingDeadlines}
@@ -895,9 +917,13 @@ export default function Index() {
           ) : (
             <div className="bg-card border border-border rounded-2xl p-12 text-center">
               <FolderKanban className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-              <h3 className="text-lg font-semibold">Belum Ada Proyek Aktif</h3>
+              <h3 className="text-lg font-semibold">
+                {executorBaseProjects.length === 0 ? 'Belum Ada Proyek Aktif' : 'Tidak Ada Proyek pada Filter Ini'}
+              </h3>
               <p className="text-muted-foreground mt-1">
-                Belum ada proyek aktif yang perlu dikelola.
+                {executorBaseProjects.length === 0
+                  ? 'Belum ada proyek aktif yang perlu dikelola.'
+                  : 'Ubah pilihan kartu atau filter untuk melihat proyek lainnya.'}
               </p>
             </div>
           )}
@@ -913,32 +939,71 @@ export default function Index() {
         <div className="bg-card border border-border rounded-2xl p-6">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
-              <h1 className="text-2xl font-bold text-card-foreground mb-2">Selamat Datang, {profile?.name || "User"}!</h1>
+              <h1 className="text-2xl font-bold text-card-foreground mb-2">
+                Selamat Datang, {profile?.name || "User"}!
+              </h1>
               <p className="text-muted-foreground">{getWelcomeMessage()}</p>
             </div>
             {isSuperAdmin && (
               <div className="relative">
-                <Button onClick={() => setShowSharePopover(!showSharePopover)} className="gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md">
+                <Button
+                  onClick={() => setShowSharePopover(!showSharePopover)}
+                  className="gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md"
+                >
                   <Share2 className="w-4 h-4" /> Share Dashboard
                 </Button>
                 {showSharePopover && (
                   <div className="absolute right-0 top-full mt-2 w-80 bg-card border border-border rounded-xl shadow-xl z-50 p-4">
                     <div className="flex items-center justify-between mb-3">
-                      <h3 className="font-semibold text-sm">Link Monitoring Proyek</h3>
-                      <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setShowSharePopover(false)}><X className="w-3.5 h-3.5" /></Button>
+                      <h3 className="font-semibold text-sm">
+                        Link Monitoring Proyek
+                      </h3>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6"
+                        onClick={() => setShowSharePopover(false)}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </Button>
                     </div>
-                    <p className="text-xs text-muted-foreground mb-3">Bagikan link ini agar atasan bisa memantau proyek tanpa login.</p>
-                    <Button onClick={handleGenerateMonitoringLink} disabled={generatingLink} className="w-full mb-3 gap-2" size="sm">
-                      <Link2 className="w-4 h-4" /> {generatingLink ? 'Membuat...' : 'Buat Link Baru'}
+                    <p className="text-xs text-muted-foreground mb-3">
+                      Bagikan link ini agar atasan bisa memantau proyek tanpa
+                      login.
+                    </p>
+                    <Button
+                      onClick={handleGenerateMonitoringLink}
+                      disabled={generatingLink}
+                      className="w-full mb-3 gap-2"
+                      size="sm"
+                    >
+                      <Link2 className="w-4 h-4" />{" "}
+                      {generatingLink ? "Membuat..." : "Buat Link Baru"}
                     </Button>
                     {monitoringLinks.length > 0 && (
                       <div className="space-y-2 max-h-40 overflow-y-auto">
-                        {monitoringLinks.map(link => (
-                          <div key={link.id} className="flex items-center gap-2 p-2 bg-muted/50 rounded-lg">
-                            <p className="text-[10px] text-muted-foreground font-mono truncate flex-1">/monitor/{link.token.slice(0, 8)}...</p>
-                            <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => handleCopyMonitoringLink(link.token, link.id)}>
-                              {shareCopied === link.id ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                              {shareCopied === link.id ? 'Disalin' : 'Salin'}
+                        {monitoringLinks.map((link) => (
+                          <div
+                            key={link.id}
+                            className="flex items-center gap-2 p-2 bg-muted/50 rounded-lg"
+                          >
+                            <p className="text-[10px] text-muted-foreground font-mono truncate flex-1">
+                              /monitor/{link.token.slice(0, 8)}...
+                            </p>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 gap-1 text-xs"
+                              onClick={() =>
+                                handleCopyMonitoringLink(link.token, link.id)
+                              }
+                            >
+                              {shareCopied === link.id ? (
+                                <Check className="w-3 h-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              {shareCopied === link.id ? "Disalin" : "Salin"}
                             </Button>
                           </div>
                         ))}
@@ -964,47 +1029,58 @@ export default function Index() {
 
         {/* Stats Cards - Total + Progress Status */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Card>
+          <Card
+            className={`cursor-pointer transition-all ${progressFilter === "all" ? "ring-2 ring-primary" : ""}`}
+            onClick={() => setProgressFilter("all")}
+          >
             <CardContent className="p-4 flex items-center gap-3">
               <FolderKanban className="w-8 h-8 text-primary" />
               <div>
                 <div className="text-2xl font-bold">{stats.total}</div>
-                <div className="text-xs text-muted-foreground">Total Proyek</div>
+                <div className="text-xs text-muted-foreground">
+                  Total Proyek
+                </div>
               </div>
             </CardContent>
           </Card>
           <Card
-            className={`cursor-pointer transition-all ${progressFilter === 'in_progress' ? 'ring-2 ring-success' : ''}`}
-            onClick={() => setProgressFilter(progressFilter === 'in_progress' ? 'all' : 'in_progress')}
+            className={`cursor-pointer transition-all ${progressFilter === "in_progress" ? "ring-2 ring-success" : ""}`}
+            onClick={() => setProgressFilter("in_progress")}
           >
             <CardContent className="p-4 flex items-center gap-3">
               <PlayCircle className="w-8 h-8 text-success" />
               <div>
-                <div className="text-2xl font-bold">{progressCounts.in_progress}</div>
+                <div className="text-2xl font-bold">
+                  {progressCounts.in_progress}
+                </div>
                 <div className="text-xs text-muted-foreground">Aktif</div>
               </div>
             </CardContent>
           </Card>
           <Card
-            className={`cursor-pointer transition-all ${progressFilter === 'on_hold' ? 'ring-2 ring-warning' : ''}`}
-            onClick={() => setProgressFilter(progressFilter === 'on_hold' ? 'all' : 'on_hold')}
+            className={`cursor-pointer transition-all ${progressFilter === "on_hold" ? "ring-2 ring-warning" : ""}`}
+            onClick={() => setProgressFilter("on_hold")}
           >
             <CardContent className="p-4 flex items-center gap-3">
               <PauseCircle className="w-8 h-8 text-warning" />
               <div>
-                <div className="text-2xl font-bold">{progressCounts.on_hold}</div>
+                <div className="text-2xl font-bold">
+                  {progressCounts.on_hold}
+                </div>
                 <div className="text-xs text-muted-foreground">Pending</div>
               </div>
             </CardContent>
           </Card>
           <Card
-            className={`cursor-pointer transition-all ${progressFilter === 'completed' ? 'ring-2 ring-primary' : ''}`}
-            onClick={() => setProgressFilter(progressFilter === 'completed' ? 'all' : 'completed')}
+            className={`cursor-pointer transition-all ${progressFilter === "completed" ? "ring-2 ring-primary" : ""}`}
+            onClick={() => setProgressFilter("completed")}
           >
             <CardContent className="p-4 flex items-center gap-3">
               <CheckCircle2 className="w-8 h-8 text-primary" />
               <div>
-                <div className="text-2xl font-bold">{progressCounts.completed}</div>
+                <div className="text-2xl font-bold">
+                  {progressCounts.completed}
+                </div>
                 <div className="text-xs text-muted-foreground">Selesai</div>
               </div>
             </CardContent>
@@ -1013,7 +1089,11 @@ export default function Index() {
 
         {/* Only regular users can submit new projects */}
         {isRegularUser && (
-          <Button size="lg" onClick={() => navigate("/submit")} className="gap-2">
+          <Button
+            size="lg"
+            onClick={() => navigate("/submit")}
+            className="gap-2"
+          >
             <FileText className="w-5 h-5" />
             Ajukan Proyek Baru
           </Button>
@@ -1032,7 +1112,11 @@ export default function Index() {
               className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
               renderProject={(project) => (
                 <div key={project.id}>
-                  <ProjectCard project={project} compact editRequestCount={getCount(project.id).total} />
+                  <ProjectCard
+                    project={project}
+                    compact
+                    editRequestCount={getCount(project.id).total}
+                  />
                   <Button
                     variant="outline"
                     size="sm"
@@ -1055,8 +1139,9 @@ export default function Index() {
               Menunggu Keputusan Anda ({deprioritizedProjects.length})
             </h2>
             <p className="text-sm text-muted-foreground -mt-2">
-              Steering Committee menetapkan pengajuan ini untuk ditunda. Tinjau snapshot penilaian dan
-              jadwal tindak lanjut HTO, lalu terima jadwal atau tarik pengajuan.
+              Steering Committee menetapkan pengajuan ini untuk ditunda. Tinjau
+              snapshot penilaian dan jadwal tindak lanjut HTO, lalu terima
+              jadwal atau tarik pengajuan.
             </p>
             <PaginatedProjectGrid
               projects={deprioritizedProjects}
@@ -1065,7 +1150,11 @@ export default function Index() {
               className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
               renderProject={(project) => (
                 <div key={project.id}>
-                  <ProjectCard project={project} compact editRequestCount={getCount(project.id).total} />
+                  <ProjectCard
+                    project={project}
+                    compact
+                    editRequestCount={getCount(project.id).total}
+                  />
                   <Button
                     variant="outline"
                     size="sm"
@@ -1082,8 +1171,30 @@ export default function Index() {
 
         {activeProjects.length > 0 && (
           <div className="space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              {/* Kiri & Tengah: Judul + Keterangan Warna */}
+              {/* Kanan: Filter Urutkan, PIC, dan Kategori */}
+            </div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <h2 className="text-lg font-semibold">Proyek Aktif ({activeProjects.length})</h2>
+              <h2 className="text-lg font-semibold">
+                Proyek Aktif ({activeProjects.length})
+              </h2>
+
+              {/* Keterangan / Legenda Warna */}
+              <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-gray-400 inline-block" />
+                  <span>Lama</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block" />
+                  <span>Sedang / Pending</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-800 inline-block" />
+                  <span>Tinggi</span>
+                </div>
+              </div>
               <div className="flex flex-col sm:flex-row gap-2">
                 <PageSizeSelect value={pageSize} onChange={setPageSize} />
                 <Select value={sortBy} onValueChange={(value) => setSortBy(value as DashboardSort)}>
@@ -1115,7 +1226,9 @@ export default function Index() {
                   <SelectContent>
                     <SelectItem value="all">Semua Kategori</SelectItem>
                     {masterProyek.map((mp) => (
-                      <SelectItem key={mp.id} value={mp.id}>{mp.name}</SelectItem>
+                      <SelectItem key={mp.id} value={mp.id}>
+                        {mp.name}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -1134,7 +1247,7 @@ export default function Index() {
                   showAdminNote={false}
                   compact
                   editRequestCount={getCount(project.id).total}
-                  showObstaclesPreview={isSuperAdmin}
+                                    showObstaclesPreview={isSuperAdmin}
                 />
               )}
             />

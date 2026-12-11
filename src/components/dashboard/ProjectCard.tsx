@@ -29,7 +29,7 @@ type CurrentPriorityAssessmentSnapshot = NonNullable<Project['current_priority_a
   quadrant?: PriorityQuadrant | null;
 };
 
- const priorityConfig: Record<ProjectPriority, { label: string; className: string; borderColor: string }> = {
+ export const priorityConfig: Record<ProjectPriority, { label: string; className: string; borderColor: string }> = {
    low: { label: 'Rendah', className: 'bg-muted text-muted-foreground', borderColor: 'border-muted-foreground/30' },
    medium: { label: 'Sedang', className: 'bg-primary/10 text-primary', borderColor: 'border-primary' },
    high: { label: 'Tinggi', className: 'bg-warning/10 text-warning', borderColor: 'border-warning' },

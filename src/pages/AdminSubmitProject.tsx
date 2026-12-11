@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { usePicOptions } from '@/hooks/usePicOptions';
 import { useAuth } from '@/hooks/useAuth';
 import { useMasterProyek } from '@/hooks/useMasterProyek';
+import { useUnitKerja } from '@/hooks/useUnitKerja';
 import { useToast } from '@/hooks/use-toast';
 import { SimpleLayout } from '@/components/layout/SimpleLayout';
 import { validateProjectForm } from '@/lib/validations/project';
@@ -26,6 +27,10 @@ export default function AdminSubmitProject() {
     masterProyek,
     loading: masterLoading
   } = useMasterProyek();
+  const {
+    unitKerja,
+    loading: unitLoading
+  } = useUnitKerja();
   const {
     toast
   } = useToast();
@@ -45,6 +50,9 @@ export default function AdminSubmitProject() {
     pic: ''
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Data lama bisa punya nama unit/divisi di pic_options dengan pic_type 'project',
+  // jadi buang yang namanya sudah ada di master unit kerja.
+  const picOptions = activePicOptions.filter(opt => !unitKerja.some(unit => unit.name === opt.name));
   useEffect(() => {
     if (!authLoading && !user) {
       navigate('/auth');
@@ -53,7 +61,7 @@ export default function AdminSubmitProject() {
       navigate('/');
     }
   }, [user, authLoading, isSuperAdmin, navigate]);
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent, skipEvaluation = false) => {
     e.preventDefault();
     const validation = validateProjectForm(formData);
     if (!validation.success) {
@@ -85,9 +93,10 @@ export default function AdminSubmitProject() {
     setIsSubmitting(true);
     const validatedData = validation.data!;
 
-    // Semua usulan, termasuk yang dibuat atas nama unit oleh Super Admin,
-    // wajib melewati penilaian Tier 2 sebelum masuk portofolio eksekusi.
+    // "Buat & Evaluasi" masuk antrean Tier 2. Tombol "Buat" menerbitkan
+    // langsung, khusus Super Admin (dijaga trigger protect_project_status_governance).
     const {
+      data,
       error
     } = await supabase.from('projects').insert({
       title: validatedData.title,
@@ -99,17 +108,25 @@ export default function AdminSubmitProject() {
       master_proyek_id: formData.master_proyek_id,
       requester_id: user!.id,
       requester_name: formData.requester_name,
-      status: 'pending',
+      status: skipEvaluation ? 'approved' : 'pending',
       project_stage: 'planning',
       pic: formData.pic
-    });
+    }).select('id').single();
     setIsSubmitting(false);
     if (!error) {
-      toast({
-        title: 'Usulan Proyek Berhasil Dibuat',
-        description: 'Usulan masuk antrean evaluasi Tier 2 untuk dinilai dan diputuskan.'
-      });
-      navigate('/approval');
+      if (skipEvaluation) {
+        toast({
+          title: 'Proyek Berhasil Dibuat',
+          description: 'Proyek langsung masuk portofolio tanpa evaluasi Tier 2.'
+        });
+        navigate(`/project/${data.id}`);
+      } else {
+        toast({
+          title: 'Usulan Proyek Berhasil Dibuat',
+          description: 'Usulan masuk antrean evaluasi Tier 2 untuk dinilai dan diputuskan.'
+        });
+        navigate('/approval');
+      }
     } else {
       toast({
         title: 'Gagal Membuat Proyek',
@@ -118,7 +135,7 @@ export default function AdminSubmitProject() {
       });
     }
   };
-  if (authLoading || masterLoading || picLoading) {
+  if (authLoading || masterLoading || picLoading || unitLoading) {
     return <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
       </div>;
@@ -146,7 +163,7 @@ export default function AdminSubmitProject() {
 
           <div className="bg-warning/10 border border-warning/30 rounded-lg p-4 mb-6">
             <p className="text-sm text-secondary-foreground">
-              <strong>Catatan:</strong> Usulan yang dibuat melalui form ini berstatus <strong>Menunggu Evaluasi</strong>. Proyek baru dapat masuk portofolio setelah scoring K1-K7, pemeriksaan gate, dan keputusan formal dicatat.
+              <strong>Catatan:</strong> <strong>Buat &amp; Evaluasi</strong> menyimpan usulan sebagai <strong>Menunggu Evaluasi</strong> (scoring K1-K7, pemeriksaan gate, keputusan formal). <strong>Buat</strong> langsung menerbitkan proyek ke portofolio tanpa evaluasi Tier 2.
             </p>
           </div>
 
@@ -171,7 +188,7 @@ export default function AdminSubmitProject() {
                   <SelectValue placeholder="Pilih PIC" />
                 </SelectTrigger>
                 <SelectContent>
-                  {activePicOptions.map(opt => <SelectItem key={opt.name} value={opt.name}>{opt.name}</SelectItem>)}
+                  {picOptions.map(opt => <SelectItem key={opt.name} value={opt.name}>{opt.name}</SelectItem>)}
                 </SelectContent>
               </Select>
               {errors.pic && <p className="text-sm text-destructive">{errors.pic}</p>}
@@ -210,10 +227,20 @@ export default function AdminSubmitProject() {
 
             <div className="space-y-2">
               <Label htmlFor="unit" className="text-base">Unit/Divisi *</Label>
-              <Input id="unit" placeholder="Masukkan nama unit/divisi pemohon" value={formData.unit} onChange={e => setFormData(prev => ({
+              <Select value={formData.unit} onValueChange={value => setFormData(prev => ({
               ...prev,
-              unit: e.target.value
-            }))} className="h-12 text-base" />
+              unit: value
+            }))}>
+                <SelectTrigger className="h-12 text-base">
+                  <SelectValue placeholder="Pilih unit/divisi pemohon" />
+                </SelectTrigger>
+                <SelectContent>
+                  {unitKerja.map(unit => <SelectItem key={unit.id} value={unit.name}>{unit.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              {unitKerja.length === 0 && <p className="text-xs text-muted-foreground">
+                  Belum ada unit/divisi. Tambahkan lewat menu Master Unit Kerja.
+                </p>}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -246,9 +273,12 @@ export default function AdminSubmitProject() {
               <p className="text-xs text-muted-foreground">{formData.description.length}/5000 karakter</p>
             </div>
 
-            <div className="flex gap-4 pt-4">
-              <Button type="submit" className="flex-1 h-12 text-base" disabled={isSubmitting}>
-                {isSubmitting ? 'Membuat Usulan...' : 'Buat & Evaluasi Usulan'}
+            <div className="flex flex-col gap-3 pt-4 sm:flex-row">
+              <Button type="button" onClick={e => handleSubmit(e, true)} disabled={isSubmitting} className="h-12 sm:flex-1">
+                Buat
+              </Button>
+              <Button type="submit" className="h-12 sm:flex-1" disabled={isSubmitting}>
+                {isSubmitting ? 'Menyimpan...' : 'Buat & Evaluasi'}
               </Button>
               <Button type="button" variant="outline" onClick={() => navigate('/')} className="h-12">
                 Batal

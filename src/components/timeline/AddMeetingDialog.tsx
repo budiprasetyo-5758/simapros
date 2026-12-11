@@ -10,7 +10,10 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useMeetings } from '@/hooks/useMeetings';
 import { useQuery } from '@tanstack/react-query';
-import { Upload } from 'lucide-react';
+import { Upload, X } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
+import { serializeAttachmentUrls } from '@/lib/attachmentFiles';
+import { uploadAttachmentFiles } from '@/lib/attachmentUpload';
 
 interface AddMeetingDialogProps {
   open: boolean;
@@ -25,12 +28,13 @@ interface AddMeetingDialogProps {
 export function AddMeetingDialog({ open, onOpenChange, defaultDate, defaultProjectId, defaultTitle, defaultDescription, onCreated }: AddMeetingDialogProps) {
   const { user } = useAuth();
   const { createMeeting } = useMeetings();
+  const { toast } = useToast();
   const [title, setTitle] = useState(defaultTitle || '');
   const [meetingDate, setMeetingDate] = useState(defaultDate || format(new Date(), 'yyyy-MM-dd'));
   const [meetingTime, setMeetingTime] = useState('09:00');
   const [description, setDescription] = useState(defaultDescription || '');
   const [projectId, setProjectId] = useState<string>(defaultProjectId || 'none');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
 
   const { data: projects = [] } = useQuery({
@@ -50,29 +54,27 @@ export function AddMeetingDialog({ open, onOpenChange, defaultDate, defaultProje
     if (!title.trim() || !user) return;
     setUploading(true);
     try {
-      let attachmentUrl: string | null = null;
-      if (file) {
-        const ext = file.name.split('.').pop();
-        const path = `${user.id}/${Date.now()}.${ext}`;
-        const { error: uploadError } = await supabase.storage.from('meeting-attachments').upload(path, file);
-        if (uploadError) throw uploadError;
-        const { data: urlData } = supabase.storage.from('meeting-attachments').getPublicUrl(path);
-        attachmentUrl = urlData.publicUrl;
-      }
+      const uploaded = files.length
+        ? await uploadAttachmentFiles('meeting-attachments', files, user.id)
+        : [];
       const result = await createMeeting.mutateAsync({
         title: title.trim(),
         meeting_date: meetingDate,
         meeting_time: meetingTime,
         description: description.trim(),
         project_id: projectId === 'none' ? null : projectId,
-        attachment_url: attachmentUrl,
+        attachment_url: serializeAttachmentUrls(uploaded) || null,
         created_by: user.id,
       });
       onCreated?.((result as any)?.id);
       resetForm();
       onOpenChange(false);
-    } catch {
-      // error handled in hook
+    } catch (error) {
+      toast({
+        title: 'Gagal menyimpan meeting',
+        description: error instanceof Error ? error.message : 'Silakan coba lagi.',
+        variant: 'destructive',
+      });
     } finally {
       setUploading(false);
     }
@@ -82,7 +84,7 @@ export function AddMeetingDialog({ open, onOpenChange, defaultDate, defaultProje
     setTitle(defaultTitle || '');
     setDescription(defaultDescription || '');
     setProjectId(defaultProjectId || 'none');
-    setFile(null);
+    setFiles([]);
     setMeetingTime('09:00');
   };
 
@@ -128,9 +130,43 @@ export function AddMeetingDialog({ open, onOpenChange, defaultDate, defaultProje
             <div className="mt-1">
               <label className="flex items-center gap-2 cursor-pointer border border-dashed rounded-md p-3 hover:bg-muted/50 transition-colors">
                 <Upload className="w-4 h-4 text-muted-foreground" />
-                <span className="text-sm text-muted-foreground">{file ? file.name : 'Pilih file notulensi...'}</span>
-                <input type="file" className="hidden" onChange={e => setFile(e.target.files?.[0] || null)} accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.png,.jpg,.jpeg" />
+                <span className="text-sm text-muted-foreground">
+                  {files.length ? `${files.length} file dipilih` : 'Pilih file notulensi...'}
+                </span>
+                <input
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={e => {
+                    const selected = Array.from(e.target.files ?? []);
+                    e.target.value = '';
+                    if (selected.length) setFiles(prev => [...prev, ...selected]);
+                  }}
+                  accept=".pdf,.xls,.xlsx,.jpg,.jpeg,.png"
+                />
               </label>
+              {files.length > 0 && (
+                <ul className="mt-2 space-y-1">
+                  {files.map((item, index) => (
+                    <li key={`${item.name}-${item.lastModified}-${index}`} className="flex items-center justify-between gap-2 text-sm">
+                      <span className="truncate">{item.name}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-1 text-destructive"
+                        title={`Hapus ${item.name}`}
+                        onClick={() => setFiles(prev => prev.filter((_, i) => i !== index))}
+                      >
+                        <X className="w-3 h-3" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-1 text-xs text-muted-foreground">
+                Format file yang didukung: PDF, XLS/XLSX, JPG/JPEG, atau PNG. Anda dapat memilih lebih dari satu file.
+              </p>
             </div>
           </div>
         </div>

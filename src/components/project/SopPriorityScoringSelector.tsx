@@ -124,12 +124,12 @@ export function SopPriorityScoringSelector({
 
   const recommendation = result.recommendation ? recommendationConfig[result.recommendation] : null;
   const financialGate = result.financialGate ? sopFinancialGateConfig[result.financialGate] : null;
-  // 5 kriteria + effort + 8 butir checklist + catatan probing = 15 langkah.
+  // 5 kriteria + effort + 8 butir checklist = 14 langkah. Catatan probing tidak
+  // dihitung karena opsional.
   const completionPercent = Math.round(
     ((result.completedCriteria
       + (value.effort ? 1 : 0)
-      + result.assessedGates
-      + (value.probing.notes.trim() ? 1 : 0)) / 15) * 100,
+      + result.assessedGates) / 14) * 100,
   );
 
   return (
@@ -162,7 +162,7 @@ export function SopPriorityScoringSelector({
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="probing-notes">Catatan Hasil Probing *</Label>
+            <Label htmlFor="probing-notes">Catatan Hasil Probing</Label>
             <Textarea
               id="probing-notes"
               value={value.probing.notes}
@@ -247,7 +247,7 @@ export function SopPriorityScoringSelector({
 
                     <div className="grid gap-3 md:grid-cols-2">
                       <div className="space-y-2">
-                        <Label htmlFor={`${criterion.key}-justification`}>Konteks Penilaian *</Label>
+                        <Label htmlFor={`${criterion.key}-justification`}>Konteks Penilaian</Label>
                         <Textarea
                           id={`${criterion.key}-justification`}
                           value={value.justifications[criterion.key] ?? ''}
@@ -308,13 +308,10 @@ export function SopPriorityScoringSelector({
                 <span className="space-y-1">
                   <span className={cn(
                     'inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold',
-                    value.effort === option.score
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-muted',
                   )}>
                     Skor {option.score}
                   </span>
-                  <span className="block text-xs font-normal leading-relaxed text-muted-foreground">
+                  <span className="block text-xs font-normal leading-relaxed text-color-foreground">
                     {option.description}
                   </span>
                 </span>
@@ -323,7 +320,7 @@ export function SopPriorityScoringSelector({
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="sop-effort-justification">Dasar Penilaian Effort *</Label>
+              <Label htmlFor="sop-effort-justification">Dasar Penilaian Effort</Label>
               <Textarea
                 id="sop-effort-justification"
                 value={value.justifications.effort ?? ''}

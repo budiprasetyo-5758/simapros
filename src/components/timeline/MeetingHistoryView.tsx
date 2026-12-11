@@ -17,6 +17,7 @@ import { MeetingDetailDialog } from './MeetingDetailDialog';
 import { EditMeetingDialog } from './EditMeetingDialog';
 import { AddMeetingDialog } from './AddMeetingDialog';
 import { MeetingTodoList } from './MeetingTodoList';
+import { parseAttachmentUrls, attachmentFileName } from '@/lib/attachmentFiles';
 
 export function MeetingHistoryView() {
   const { isSuperAdmin } = useAuth();
@@ -191,13 +192,13 @@ export function MeetingHistoryView() {
                       <Button variant="ghost" size="icon" title="Edit Meeting" onClick={() => setEditMeeting(meeting)}>
                         <Pencil className="w-4 h-4" />
                       </Button>
-                      {meeting.attachment_url && (
-                        <Button variant="ghost" size="icon" asChild>
-                          <a href={meeting.attachment_url} target="_blank" rel="noopener noreferrer" title="Download Notulensi">
+                      {parseAttachmentUrls(meeting.attachment_url).map(url => (
+                        <Button key={url} variant="ghost" size="icon" asChild>
+                          <a href={url} target="_blank" rel="noopener noreferrer" title={`Download ${attachmentFileName(url)}`}>
                             <Download className="w-4 h-4" />
                           </a>
                         </Button>
-                      )}
+                      ))}
                       {isSuperAdmin && (
                         <Button variant="ghost" size="icon" onClick={() => deleteMeeting.mutate(meeting.id)} className="text-destructive hover:text-destructive">
                           <Trash2 className="w-4 h-4" />

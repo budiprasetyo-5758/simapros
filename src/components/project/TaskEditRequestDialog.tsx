@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+﻿import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,7 +7,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { GanttTask, TaskStatus } from '@/types/project';
 import { Loader2 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { parseAttachmentUrls, serializeAttachmentUrls, attachmentFileName } from '@/lib/attachmentFiles';
+import { uploadAttachmentFiles } from '@/lib/attachmentUpload';
 
 interface TaskEditRequestDialogProps {
   open: boolean;
@@ -58,6 +59,7 @@ export function TaskEditRequestDialog({
     problem: '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploadingDeliverable, setIsUploadingDeliverable] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -286,27 +288,50 @@ export function TaskEditRequestDialog({
 
           <div className="space-y-2">
             <Label htmlFor="deliverable_result">Deliverable Result (Attachment)</Label>
-            {form.deliverable_result && (
-              <div className="flex items-center gap-2 mb-2">
-                <a href={form.deliverable_result} target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline truncate flex-1">
-                  {form.deliverable_result.split('/').pop()}
+            {parseAttachmentUrls(form.deliverable_result).map((url) => (
+              <div key={url} className="flex items-center gap-2">
+                <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline truncate flex-1">
+                  {attachmentFileName(url)}
                 </a>
-                <Button variant="ghost" size="sm" onClick={() => setForm({ ...form, deliverable_result: '' })} className="text-destructive h-7 px-2">Hapus</Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive h-7 px-2"
+                  onClick={() => setForm(prev => ({
+                    ...prev,
+                    deliverable_result: serializeAttachmentUrls(
+                      parseAttachmentUrls(prev.deliverable_result).filter(item => item !== url),
+                    ),
+                  }))}
+                >
+                  Hapus
+                </Button>
               </div>
-            )}
+            ))}
             <Input
               id="deliverable_result"
               type="file"
+              multiple
+              disabled={isUploadingDeliverable}
               onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                if (file.size > 10 * 1024 * 1024) return;
-                const ext = file.name.split('.').pop();
-                const filePath = `request/${task?.id || 'new'}/${Date.now()}.${ext}`;
-                const { data, error } = await supabase.storage.from('deliverable-attachments').upload(filePath, file);
-                if (error) return;
-                const { data: urlData } = supabase.storage.from('deliverable-attachments').getPublicUrl(data.path);
-                setForm({ ...form, deliverable_result: urlData.publicUrl });
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                if (!files.length) return;
+                setIsUploadingDeliverable(true);
+                try {
+                  const uploaded = await uploadAttachmentFiles('deliverable-attachments', files, `request/${task?.id || 'new'}`);
+                  setForm(prev => ({
+                    ...prev,
+                    deliverable_result: serializeAttachmentUrls([
+                      ...parseAttachmentUrls(prev.deliverable_result),
+                      ...uploaded,
+                    ]),
+                  }));
+                } catch (error) {
+                  if (import.meta.env.DEV) console.error('Error uploading deliverable:', error);
+                } finally {
+                  setIsUploadingDeliverable(false);
+                }
               }}
             />
           </div>
