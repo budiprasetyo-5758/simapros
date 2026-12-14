@@ -58,13 +58,16 @@ const handler = async (req: Request): Promise<Response> => {
 
     // Signup link confirms the email and keeps the password set at registration.
     // magiclink would clear that password for unconfirmed users.
-    const redirectTo = req.headers.get("origin") ?? Deno.env.get("SITE_URL") ?? "https://simapros.my.id";
+    // Origin comes from the browser, so the link points at whichever site the
+    // user signed up from (localhost, Vercel preview, or production).
+    const siteUrl = (req.headers.get("origin") ?? Deno.env.get("SITE_URL") ?? "https://simapros.my.id")
+      .replace(/\/+$/, "");
     const { data: link, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
       type: "signup",
       email: normalizedEmail,
       // Ignored because the user exists; empty so a missing user is rejected, not created.
       password: "",
-      options: { redirectTo },
+      options: { redirectTo: siteUrl },
     });
 
     const actionLink = link?.properties?.action_link;
@@ -77,6 +80,15 @@ const handler = async (req: Request): Promise<Response> => {
       }
       throw linkError ?? new Error("Gagal membuat link verifikasi");
     }
+
+    // Verify on our own page with the hashed token. Supabase's hosted /verify
+    // link only redirects to allowlisted URLs and silently falls back to the
+    // project Site URL otherwise, which is why it worked locally but not in
+    // production. verifyOtp needs no redirect allowlist.
+    const hashedToken = link?.properties?.hashed_token;
+    const verifyUrl = hashedToken
+      ? `${siteUrl}/auth/confirm?token_hash=${encodeURIComponent(hashedToken)}&type=signup`
+      : actionLink;
 
     const { error: sendError } = await resend.emails.send({
       from: "SIMAPROS <noreply@simapros.my.id>",
@@ -94,7 +106,7 @@ const handler = async (req: Request): Promise<Response> => {
             <p>Terima kasih telah mendaftar di <strong>SIMAPROS</strong> (Sistem Manajemen Proyek Strategis).</p>
             <p>Klik tombol di bawah ini untuk memverifikasi email dan langsung masuk ke akun Anda:</p>
             <p style="text-align: center; margin: 24px 0;">
-              <a href="${actionLink}" style="display: inline-block; background: #667eea; color: #fff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: bold;">Verifikasi &amp; Masuk</a>
+              <a href="${verifyUrl}" style="display: inline-block; background: #667eea; color: #fff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: bold;">Verifikasi &amp; Masuk</a>
             </p>
             <p style="color: #6b7280; font-size: 13px;">Link berlaku layaknya login sekali pakai. Jika Anda tidak merasa mendaftar, abaikan email ini.</p>
             <p>Dengan SIMAPROS, Anda dapat:</p>

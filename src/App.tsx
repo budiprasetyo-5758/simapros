@@ -24,6 +24,7 @@ import MasterUnitKerja from "./pages/MasterUnitKerja";
 import MasterPIC from "./pages/MasterPIC";
 import UnitKerjaRequests from "./pages/UnitKerjaRequests";
 import VerificationPending from "./pages/VerificationPending";
+import AuthConfirm from "./pages/AuthConfirm";
 import Timeline from "./pages/Timeline";
 import FollowUp from "./pages/FollowUp";
 import FollowUpCategory from "./pages/FollowUpCategory";
@@ -44,6 +45,7 @@ const App = () => (
             <Route path="/" element={<Index />} />
             <Route path="/auth" element={<Auth />} />
             <Route path="/verification-pending" element={<VerificationPending />} />
+            <Route path="/auth/confirm" element={<AuthConfirm />} />
             <Route path="/submit" element={<SubmitProject />} />
             <Route path="/edit/:id" element={<EditProject />} />
             <Route path="/approval" element={<ApprovalQueue />} />
