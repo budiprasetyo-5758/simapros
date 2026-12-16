@@ -1,22 +1,21 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { SimpleLayout } from "@/components/layout/SimpleLayout";
-import { StatsCard } from "@/components/dashboard/StatsCard";
 import { ProjectCard, priorityConfig } from "@/components/dashboard/ProjectCard";
 import { useAuth } from "@/hooks/useAuth";
 import { useProjects } from "@/hooks/useProjects";
 import { useMasterProyek } from "@/hooks/useMasterProyek";
 import { useEditRequestCounts } from "@/hooks/useEditRequestCounts";
-import { FileText, FolderKanban, Calendar, TrendingUp, BarChart3, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Share2, Link2, Copy, Check, X, Clock, Info } from "lucide-react";
+import { FileText, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Share2, Link2, Copy, Check, X, Clock, Info } from "lucide-react";
+import { ProjectActivityChart } from "@/components/dashboard/ProjectActivityChart";
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Progress } from "@/components/ui/progress";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { format, isBefore, addDays } from "date-fns";
+import { format } from "date-fns";
 import { id } from "date-fns/locale";
 import { ProjectProgressStatus, Project, GanttTask } from "@/types/project";
 import type { PriorityFinalDecision, PriorityRecommendation } from "@/types/priorityAssessment";
@@ -99,7 +98,6 @@ const assessmentLaneRank = (project: Project) => {
 };
 
 type DashboardSort = 'priority' | 'score_desc' | 'newest' | 'deadline';
-type ExecutorCardFilter = 'all' | 'deadline' | 'unfinished' | 'completed';
 const PAGE_SIZE = 8;
 
 // Kelipatan 12 agar baris card genap: 3 card/baris (executor) dan 4 card/baris.
@@ -187,7 +185,6 @@ export default function Index() {
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityDecisionProject, setPriorityDecisionProject] = useState<Project | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [executorCardFilter, setExecutorCardFilter] = useState<ExecutorCardFilter>("all");
   // Proyek eksekutor dibatasi ke yang di-assign atau yang ia buat sendiri.
   const [assignedProjectIds, setAssignedProjectIds] = useState<Set<string>>(new Set());
 
@@ -209,7 +206,7 @@ export default function Index() {
 // kembali ke halaman 1 saat urutan, filter, atau pencarian berubah
 useEffect(() => {
   setCurrentPage(1);
-}, [sortBy, picFilter, masterFilter, progressFilter, searchQuery, executorCardFilter]);
+}, [sortBy, picFilter, masterFilter, progressFilter, searchQuery]);
   const { toast } = useToast();
 
   // Semua daftar card memakai kunci reset yang sama agar pagination kembali ke
@@ -545,78 +542,24 @@ useEffect(() => {
     });
   };
 
-  // Calculate executor-specific stats from the full executor scope, supaya angka
-  // kartu tidak berubah saat pencarian/filter daftar dipakai.
-  const getExecutorStats = (baseProjects: Project[]) => {
-    const today = new Date();
-    const todayKey = format(today, 'yyyy-MM-dd');
-    const twoWeeksFromNowKey = format(addDays(today, 14), 'yyyy-MM-dd');
-
-    // Tenggat hari ini masih dihitung mendekati; lewat dari hari ini masuk overdue.
-    const upcomingDeadlines = baseProjects.filter(p => {
-      if (!p.end_date) return false;
-      return p.end_date >= todayKey && p.end_date < twoWeeksFromNowKey;
-    });
-
-    const overdueProjects = baseProjects.filter(p => {
-      if (!p.end_date) return false;
-      return isBefore(new Date(p.end_date), today);
-    });
-
-    return { upcomingDeadlines, overdueProjects };
-  };
-
   // Executor-specific view
   if (isProjectExecutor && !isSuperAdmin) {
-    // Angka kartu dihitung dari seluruh proyek eksekutor, bukan dari hasil filter.
-    const executorBaseProjects = displayProjects.filter(p => p.status === 'approved' || p.status === 'active');
-    const { upcomingDeadlines, overdueProjects } = getExecutorStats(executorBaseProjects);
-
-    const executorVisibleProjects = activeProjects.filter(p => {
-      switch (executorCardFilter) {
-        case 'deadline':
-          return upcomingDeadlines.includes(p);
-        case 'unfinished':
-          return p.progress_status !== 'completed';
-        case 'completed':
-          return p.progress_status === 'completed';
-        default:
-          return true;
-      }
-    });
-
-    const visibleUpcomingDeadlines = upcomingDeadlines.filter(p => executorVisibleProjects.includes(p));
-    const visibleOverdueProjects = overdueProjects.filter(p => executorVisibleProjects.includes(p));
-    const projectsByMaster = masterProyek.map(mp => ({
-      name: mp.name,
-      count: executorVisibleProjects.filter(p => p.master_proyek_id === mp.id).length,
-    }));
-    const unfinishedCount = executorBaseProjects.filter(p => p.progress_status !== 'completed').length;
-    const completedCount = executorBaseProjects.filter(p => p.progress_status === 'completed').length;
-    const remainingProjects = sortedActiveProjects.filter(p =>
-      executorVisibleProjects.includes(p) && !overdueProjects.includes(p) && !upcomingDeadlines.includes(p)
-    );
-
-    const selectExecutorCard = (filter: ExecutorCardFilter) => {
-      setExecutorCardFilter(filter);
-      setProgressFilter('all');
-    };
-
-    const remainingActiveProjects = remainingProjects;
-    const execTotalPages = Math.max(1, Math.ceil(remainingActiveProjects.length / PAGE_SIZE));
-    const execSafePage = Math.min(currentPage, execTotalPages);
-    const pagedRemainingActiveProjects = remainingActiveProjects.slice(
-      (execSafePage - 1) * PAGE_SIZE,
-      execSafePage * PAGE_SIZE
-    );
+    // Papan kanban per status progres; urutan di dalam kolom mengikuti sortBy.
+    const executorBoardColumns: Array<{ key: ProjectProgressStatus; label: string; dotClassName: string }> = [
+      { key: 'in_progress', label: 'Aktif', dotClassName: 'bg-success' },
+      { key: 'on_hold', label: 'Pending', dotClassName: 'bg-warning' },
+      { key: 'completed', label: 'Selesai', dotClassName: 'bg-primary' },
+    ];
+    // Dipakai filter alert task di bawah papan.
+    const executorVisibleProjects = activeProjects;
 
     return (
       <SimpleLayout>
         <div className="space-y-6">
-          {/* Welcome Card */}
-          <div className="bg-card border border-border rounded-2xl p-6">
-            <h1 className="text-2xl font-bold text-card-foreground mb-2">Selamat Datang, {profile?.name || "Eksekutor"}!</h1>
-            <p className="text-muted-foreground">{getWelcomeMessage()}</p>
+          {/* Minimal welcome */}
+          <div>
+            <h1 className="text-xl font-semibold text-foreground">Selamat Datang, {profile?.name || "Eksekutor"}</h1>
+            <p className="text-sm text-muted-foreground">{getWelcomeMessage()}</p>
           </div>
 
           {/* Search Bar */}
@@ -630,146 +573,74 @@ useEffect(() => {
             />
           </div>
 
-          {/* Quick Stats for Executor: kartu bisa diklik untuk memfilter daftar */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <Card
-              className={`cursor-pointer transition-all ${executorCardFilter === 'all' ? 'ring-2 ring-primary' : ''}`}
-              onClick={() => selectExecutorCard('all')}
-            >
-              <CardContent className="p-4 flex items-center gap-3">
-                <FolderKanban className="w-8 h-8 text-primary" />
-                <div>
-                  <div className="text-2xl font-bold">{executorBaseProjects.length}</div>
-                  <div className="text-xs text-muted-foreground">Total Proyek</div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card
-              className={`cursor-pointer transition-all ${executorCardFilter === 'deadline' ? 'ring-2 ring-warning' : ''}`}
-              onClick={() => selectExecutorCard('deadline')}
-            >
-              <CardContent className="p-4 flex items-center gap-3">
-                <Calendar className="w-8 h-8 text-warning" />
-                <div>
-                  <div className="text-2xl font-bold">{upcomingDeadlines.length}</div>
-                  <div className="text-xs text-muted-foreground">Proyek Mendekati Tenggat</div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card
-              className={`cursor-pointer transition-all ${executorCardFilter === 'unfinished' ? 'ring-2 ring-primary' : ''}`}
-              onClick={() => selectExecutorCard('unfinished')}
-            >
-              <CardContent className="p-4 flex items-center gap-3">
-                <ListTodo className="w-8 h-8 text-success" />
-                <div>
-                  <div className="text-2xl font-bold">{unfinishedCount}</div>
-                  <div className="text-xs text-muted-foreground">Proyek Belum Selesai</div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card
-              className={`cursor-pointer transition-all ${executorCardFilter === 'completed' ? 'ring-2 ring-primary' : ''}`}
-              onClick={() => selectExecutorCard('completed')}
-            >
-              <CardContent className="p-4 flex items-center gap-3">
-                <CheckCircle2 className="w-8 h-8 text-primary" />
-                <div>
-                  <div className="text-2xl font-bold">{completedCount}</div>
-                  <div className="text-xs text-muted-foreground">Proyek Telah Selesai</div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Projects by Category */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <BarChart3 className="w-5 h-5" />
-                Distribusi Proyek per Kategori
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {projectsByMaster.map((item) => (
-                  <div key={item.name} className="space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span className="font-medium">{item.name}</span>
-                      <span className="text-muted-foreground">{item.count} proyek</span>
-                    </div>
-                    <Progress
-                      value={executorVisibleProjects.length > 0 ? (item.count / executorVisibleProjects.length) * 100 : 0}
-                      className="h-2"
-                    />
-                  </div>
-                ))}
-                {projectsByMaster.length === 0 && (
-                  <p className="text-muted-foreground text-sm text-center py-4">Belum ada kategori proyek</p>
-                )}
+          {/* Papan proyek ala kanban: satu kolom per status progres. */}
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold">Papan Proyek</h2>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Select value={sortBy} onValueChange={(value) => setSortBy(value as DashboardSort)}>
+                  <SelectTrigger className="w-full sm:w-[180px]">
+                    <SelectValue placeholder="Urutkan" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="priority">Prioritas</SelectItem>
+                    <SelectItem value="score_desc">Skor Tertinggi</SelectItem>
+                    <SelectItem value="newest">Terbaru</SelectItem>
+                    <SelectItem value="deadline">Deadline Terdekat</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select value={masterFilter} onValueChange={setMasterFilter}>
+                  <SelectTrigger className="w-full sm:w-[200px]">
+                    <SelectValue placeholder="Filter kategori" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Semua Kategori</SelectItem>
+                    {masterProyek.map((mp) => (
+                      <SelectItem key={mp.id} value={mp.id}>{mp.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-            </CardContent>
-          </Card>
+            </div>
 
-          {/* Filter and Projects List */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <h2 className="text-lg font-semibold flex items-center gap-2">
-              <TrendingUp className="w-5 h-5" />
-              Daftar Proyek Aktif
-            </h2>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <PageSizeSelect value={pageSize} onChange={setPageSize} />
-              <Select value={sortBy} onValueChange={(value) => setSortBy(value as DashboardSort)}>
-                <SelectTrigger className="w-full sm:w-[180px]">
-                  <SelectValue placeholder="Urutkan" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="priority">Prioritas</SelectItem>
-                  <SelectItem value="score_desc">Skor Tertinggi</SelectItem>
-                  <SelectItem value="newest">Terbaru</SelectItem>
-                  <SelectItem value="deadline">Deadline Terdekat</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={progressFilter} onValueChange={(value) => { setProgressFilter(value); setExecutorCardFilter('all'); }}>
-                <SelectTrigger className="w-full sm:w-[160px]">
-                  <SelectValue placeholder="Status Progres" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Semua Status</SelectItem>
-                  <SelectItem value="in_progress">
-                    <span className="flex items-center gap-2">
-                      <PlayCircle className="w-4 h-4 text-success" />
-                      Aktif
-                    </span>
-                  </SelectItem>
-                  <SelectItem value="on_hold">
-                    <span className="flex items-center gap-2">
-                      <PauseCircle className="w-4 h-4 text-warning" />
-                      Pending
-                    </span>
-                  </SelectItem>
-                  <SelectItem value="completed">
-                    <span className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-primary" />
-                      Selesai
-                    </span>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={masterFilter} onValueChange={setMasterFilter}>
-                <SelectTrigger className="w-full sm:w-[200px]">
-                  <SelectValue placeholder="Filter kategori" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Semua Kategori</SelectItem>
-                  {masterProyek.map((mp) => (
-                    <SelectItem key={mp.id} value={mp.id}>{mp.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            {/* shortcut: kartu tidak bisa di-drag antar kolom; status progres hanya berubah lewat alur approval. Tambahkan drag saat ada RPC transisi status yang aman dari dashboard. */}
+            <div className="grid grid-flow-col auto-cols-[minmax(272px,1fr)] gap-4 overflow-x-auto pb-2 lg:grid-flow-row lg:auto-cols-auto lg:grid-cols-3 lg:overflow-visible">
+              {executorBoardColumns.map((column) => {
+                const columnProjects = sortedActiveProjects.filter(
+                  (project) => (project.progress_status ?? 'in_progress') === column.key,
+                );
+                return (
+                  <section
+                    key={column.key}
+                    aria-label={`Proyek ${column.label}`}
+                    className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-muted/40 p-3"
+                  >
+                    <header className="flex items-center justify-between px-1">
+                      <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                        <span className={`h-2.5 w-2.5 rounded-full ${column.dotClassName}`} aria-hidden="true" />
+                        {column.label}
+                      </h3>
+                      <span className="text-xs font-medium text-muted-foreground">{columnProjects.length}</span>
+                    </header>
+                    <div className="space-y-3">
+                      {columnProjects.map((project) => (
+                        <ProjectCard
+                          key={project.id}
+                          project={project}
+                          showAdminNote={false}
+                          compact
+                          editRequestCount={getCount(project.id).total}
+                        />
+                      ))}
+                      {columnProjects.length === 0 && (
+                        <p className="rounded-xl border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
+                          Belum ada proyek
+                        </p>
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
             </div>
           </div>
 
@@ -843,93 +714,6 @@ useEffect(() => {
             ) : null;
           })()}
 
-          {/* Overdue Projects Alert */}
-          {visibleOverdueProjects.length > 0 && (
-            <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-4">
-              <h3 className="font-semibold text-destructive flex items-center gap-2 mb-3">
-                <AlertTriangle className="w-5 h-5" />
-                Proyek Melewati Deadline ({visibleOverdueProjects.length})
-              </h3>
-              <PaginatedProjectGrid
-                projects={overdueProjects}
-                pageSize={pageSize}
-                resetKey={filterResetKey}
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
-                renderProject={(project) => (
-                  <ProjectCard
-                    key={project.id}
-                    project={project}
-                    compact
-                    editRequestCount={getCount(project.id).total}
-                  />
-                )}
-              />
-            </div>
-          )}
-
-          {/* Upcoming Deadlines */}
-          {visibleUpcomingDeadlines.length > 0 && (
-            <div className="bg-warning/10 border border-warning/30 rounded-xl p-4">
-              <h3 className="font-semibold text-warning flex items-center gap-2 mb-3">
-                <Calendar className="w-5 h-5" />
-                Deadline Dalam 14 Hari ({visibleUpcomingDeadlines.length})
-              </h3>
-              <PaginatedProjectGrid
-                projects={upcomingDeadlines}
-                pageSize={pageSize}
-                resetKey={filterResetKey}
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
-                renderProject={(project) => (
-                  <div key={project.id} className="relative">
-                    <ProjectCard
-                      project={project}
-                      compact
-                      editRequestCount={getCount(project.id).total}
-                    />
-                    {project.end_date && (
-                      <Badge variant="outline" className="absolute top-2 right-2 text-xs bg-background">
-                        {format(new Date(project.end_date), "dd MMM", { locale: id })}
-                      </Badge>
-                    )}
-                  </div>
-                )}
-              />
-            </div>
-          )}
-
-          {/* All Active Projects */}
-          {activeProjects.length > 0 ? (
-            <div className="space-y-4">
-              <PaginatedProjectGrid
-                projects={sortedActiveProjects.filter(p => !overdueProjects.includes(p) && !upcomingDeadlines.includes(p))}
-                pageSize={pageSize}
-                resetKey={filterResetKey}
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
-                renderProject={(project) => (
-                  <ProjectCard
-                    key={project.id}
-                    project={project}
-                    showAdminNote={false}
-                    compact
-                    editRequestCount={getCount(project.id).total}
-                    showObstaclesPreview
-                  />
-                )}
-              />
-            </div>
-          ) : (
-            <div className="bg-card border border-border rounded-2xl p-12 text-center">
-              <FolderKanban className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-              <h3 className="text-lg font-semibold">
-                {executorBaseProjects.length === 0 ? 'Belum Ada Proyek Aktif' : 'Tidak Ada Proyek pada Filter Ini'}
-              </h3>
-              <p className="text-muted-foreground mt-1">
-                {executorBaseProjects.length === 0
-                  ? 'Belum ada proyek aktif yang perlu dikelola.'
-                  : 'Ubah pilihan kartu atau filter untuk melihat proyek lainnya.'}
-              </p>
-            </div>
-          )}
         </div>
       </SimpleLayout>
     );
@@ -939,19 +723,20 @@ useEffect(() => {
   return (
     <SimpleLayout>
       <div className="space-y-6">
-        <div className="bg-card border border-border rounded-2xl p-6">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div>
-              <h1 className="text-2xl font-bold text-card-foreground mb-2">
-                Selamat Datang, {profile?.name || "User"}!
-              </h1>
-              <p className="text-muted-foreground">{getWelcomeMessage()}</p>
-            </div>
+        {/* Minimal welcome */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold text-foreground">
+              Selamat Datang, {profile?.name || "User"}
+            </h1>
+            <p className="text-sm text-muted-foreground">{getWelcomeMessage()}</p>
+          </div>
             {isSuperAdmin && (
               <div className="relative">
                 <Button
                   onClick={() => setShowSharePopover(!showSharePopover)}
-                  className="gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md"
+                  variant="outline"
+                  className="gap-2"
                 >
                   <Share2 className="w-4 h-4" /> Share Dashboard
                 </Button>
@@ -1016,7 +801,6 @@ useEffect(() => {
                 )}
               </div>
             )}
-          </div>
         </div>
 
         {/* Search Bar */}
@@ -1031,18 +815,16 @@ useEffect(() => {
         </div>
 
         {/* Stats Cards - Total + Progress Status */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <Card
             className={`cursor-pointer transition-all ${progressFilter === "all" ? "ring-2 ring-primary" : ""}`}
             onClick={() => setProgressFilter("all")}
           >
-            <CardContent className="p-4 flex items-center gap-3">
-              <FolderKanban className="w-8 h-8 text-primary" />
+            <CardContent className="flex items-center gap-2 px-3 py-2.5">
+              <FolderKanban className="w-6 h-6 shrink-0 text-primary" />
               <div>
-                <div className="text-2xl font-bold">{stats.total}</div>
-                <div className="text-xs text-muted-foreground">
-                  Total Proyek
-                </div>
+                <div className="text-xl font-semibold leading-tight">{stats.total}</div>
+                <div className="text-xs text-muted-foreground">Total Proyek</div>
               </div>
             </CardContent>
           </Card>
@@ -1050,10 +832,10 @@ useEffect(() => {
             className={`cursor-pointer transition-all ${progressFilter === "in_progress" ? "ring-2 ring-success" : ""}`}
             onClick={() => setProgressFilter("in_progress")}
           >
-            <CardContent className="p-4 flex items-center gap-3">
-              <PlayCircle className="w-8 h-8 text-success" />
+            <CardContent className="flex items-center gap-2 px-3 py-2.5">
+              <PlayCircle className="w-6 h-6 shrink-0 text-success" />
               <div>
-                <div className="text-2xl font-bold">
+                <div className="text-xl font-semibold leading-tight">
                   {progressCounts.in_progress}
                 </div>
                 <div className="text-xs text-muted-foreground">Aktif</div>
@@ -1064,10 +846,10 @@ useEffect(() => {
             className={`cursor-pointer transition-all ${progressFilter === "on_hold" ? "ring-2 ring-warning" : ""}`}
             onClick={() => setProgressFilter("on_hold")}
           >
-            <CardContent className="p-4 flex items-center gap-3">
-              <PauseCircle className="w-8 h-8 text-warning" />
+            <CardContent className="flex items-center gap-2 px-3 py-2.5">
+              <PauseCircle className="w-6 h-6 shrink-0 text-warning" />
               <div>
-                <div className="text-2xl font-bold">
+                <div className="text-xl font-semibold leading-tight">
                   {progressCounts.on_hold}
                 </div>
                 <div className="text-xs text-muted-foreground">Pending</div>
@@ -1078,10 +860,10 @@ useEffect(() => {
             className={`cursor-pointer transition-all ${progressFilter === "completed" ? "ring-2 ring-primary" : ""}`}
             onClick={() => setProgressFilter("completed")}
           >
-            <CardContent className="p-4 flex items-center gap-3">
-              <CheckCircle2 className="w-8 h-8 text-primary" />
+            <CardContent className="flex items-center gap-2 px-3 py-2.5">
+              <CheckCircle2 className="w-6 h-6 shrink-0 text-primary" />
               <div>
-                <div className="text-2xl font-bold">
+                <div className="text-xl font-semibold leading-tight">
                   {progressCounts.completed}
                 </div>
                 <div className="text-xs text-muted-foreground">Selesai</div>
@@ -1089,6 +871,8 @@ useEffect(() => {
             </CardContent>
           </Card>
         </div>
+
+        <ProjectActivityChart projects={displayProjects} />
 
         {/* Only regular users can submit new projects */}
         {isRegularUser && (

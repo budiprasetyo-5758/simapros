@@ -1,4 +1,4 @@
-import { memo, type CSSProperties, type ReactNode } from 'react';
+import { memo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { format } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
@@ -25,7 +25,7 @@ interface TimelineRowProps {
   gridStyle: CSSProperties;
   collapsed?: boolean;
   tooltip?: ReactNode;
-  detail?: string;
+  detail?: ReactNode;
   actions?: ReactNode;
   taskCount?: number;
   hasSubtasks?: boolean;
@@ -63,14 +63,18 @@ export const TimelineRow = memo(function TimelineRow({
   const isSubtask = kind === 'subtask';
   const rowHeight = isPhase ? 'h-10' : 'h-11';
   const statusMeta = status ? STATUS_META[status] : null;
+  // Tooltip mengikuti kursor dan selalu muncul di sebelah kanan kursor.
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
 
-  return (
+  const row = (
     <div
       className={cn(
         'group/row flex border-b border-border/60',
         isPhase ? 'bg-muted' : 'bg-card',
         !isPhase && 'hover:bg-muted/40',
       )}
+      onMouseMove={!isPhase && tooltip ? (event) => setCursor({ x: event.clientX, y: event.clientY }) : undefined}
+      onMouseLeave={!isPhase && tooltip ? () => setCursor(null) : undefined}
     >
       <div
         className={cn(
@@ -139,10 +143,7 @@ export const TimelineRow = memo(function TimelineRow({
                   {formatShortDate(startDate)} – {formatShortDate(endDate)}
                 </span>
                 {statusMeta && (
-                  <span className="flex shrink-0 items-center gap-1">
-                    <span className={cn('h-1.5 w-1.5 rounded-full', statusMeta.dot)} aria-hidden="true" />
-                    {statusMeta.label}
-                  </span>
+                  <span className="shrink-0">{statusMeta.label}</span>
                 )}
               </span>
               {detail && (
@@ -179,12 +180,23 @@ export const TimelineRow = memo(function TimelineRow({
             progress={progress}
             color={color}
             scale={scale}
-            tooltip={tooltip}
             onSelect={onSelect}
           />
         )}
         {todayOffset !== null && <TodayMarker offset={todayOffset} />}
       </div>
+
+      {!isPhase && tooltip && cursor && (
+        <div
+          role="tooltip"
+          className="pointer-events-none fixed z-50 w-max max-w-xs rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md"
+          style={{ left: cursor.x + 16, top: cursor.y + 12 }}
+        >
+          {tooltip}
+        </div>
+      )}
     </div>
   );
+
+  return row;
 });

@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getBarGeometry, type PhaseColorToken, type TimelineScale } from '@/lib/timeline';
 import { cn } from '@/lib/utils';
 
@@ -11,7 +9,6 @@ interface TimelineBarProps {
   color: PhaseColorToken;
   scale: TimelineScale;
   variant?: 'task' | 'phase';
-  tooltip?: ReactNode;
   onSelect?: () => void;
 }
 
@@ -23,7 +20,6 @@ export function TimelineBar({
   color,
   scale,
   variant = 'task',
-  tooltip,
   onSelect,
 }: TimelineBarProps) {
   const geometry = getBarGeometry({ start_date: startDate, end_date: endDate }, scale);
@@ -35,7 +31,7 @@ export function TimelineBar({
   const minWidth = isPhase ? 8 : 10;
   const width = Math.max(geometry.width, minWidth);
 
-  const bar = (
+  return (
     <button
       type="button"
       onClick={onSelect}
@@ -60,14 +56,5 @@ export function TimelineBar({
         <span className="relative truncate px-2 text-[11px] font-medium text-foreground">{label}</span>
       )}
     </button>
-  );
-
-  if (!tooltip) return bar;
-
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{bar}</TooltipTrigger>
-      <TooltipContent side="top" className="max-w-xs">{tooltip}</TooltipContent>
-    </Tooltip>
   );
 }

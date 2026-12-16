@@ -108,6 +108,7 @@ export function ProjectTaskListSection({ tasks, loading, project, isSuperAdmin, 
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editingTask, setEditingTask] = useState<GanttTask | null>(null);
   const [deletingTask, setDeletingTask] = useState<GanttTask | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [optimisticTasks, setOptimisticTasks] = useState<Record<string, { status: TaskStatus; progress: number }>>({});
   const { toast } = useToast();
 
@@ -234,24 +235,32 @@ export function ProjectTaskListSection({ tasks, loading, project, isSuperAdmin, 
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
         <CardTitle>Daftar Task</CardTitle>
         <div className="flex flex-wrap items-center gap-2">
-          {isSuperAdmin && (
+          {expanded && isSuperAdmin && (
             <Button onClick={() => setAddPhaseOpen(true)} className="gap-2">
               <Plus className="h-4 w-4" /> Tambah Fase
             </Button>
           )}
-          <Select value={phaseFilter} onValueChange={setPhaseFilter}>
-            <SelectTrigger className="w-40" aria-label="Filter daftar task berdasarkan fase">
-              <SelectValue placeholder="Semua fase" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">Semua fase</SelectItem>
-              {phases.map(phase => <SelectItem key={phase} value={phase}>{phase}</SelectItem>)}
-              {tasks.some(task => !task.phase?.trim()) && <SelectItem value="Tanpa Fase">Tanpa Fase</SelectItem>}
-            </SelectContent>
-          </Select>
+          {expanded && (
+            <Select value={phaseFilter} onValueChange={setPhaseFilter}>
+              <SelectTrigger className="w-40" aria-label="Filter daftar task berdasarkan fase">
+                <SelectValue placeholder="Semua fase" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">Semua fase</SelectItem>
+                {phases.map(phase => <SelectItem key={phase} value={phase}>{phase}</SelectItem>)}
+                {tasks.some(task => !task.phase?.trim()) && <SelectItem value="Tanpa Fase">Tanpa Fase</SelectItem>}
+              </SelectContent>
+            </Select>
+          )}
+          <Button variant="ghost" size="sm" className="gap-1.5" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+            {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            {expanded ? 'Sembunyikan task' : 'Tampilkan task'}
+          </Button>
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+      {/* shortcut: semua task tetap dirender, hanya area scrollnya dibatasi; ganti ke react-window bila task per proyek tembus ratusan */}
+      {expanded && (
+      <CardContent className="max-h-[70vh] space-y-4 overflow-y-auto overscroll-contain">
         {loading ? (
           <p className="py-8 text-center text-sm text-muted-foreground" role="status">Memuat daftar task...</p>
         ) : grouped.length === 0 ? (
@@ -280,7 +289,7 @@ export function ProjectTaskListSection({ tasks, loading, project, isSuperAdmin, 
                         <div className="min-w-0">
                           <p className="font-medium">{task.wbs_number && <span className="mr-2 text-muted-foreground">{task.wbs_number}</span>}{task.name}</p>
                           <p className="mt-1 text-sm text-muted-foreground">
-                            {task.pic || 'PIC belum ditentukan'} · {task.start_date ? format(parseISO(task.start_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'} – {task.end_date ? format(parseISO(task.end_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'}
+                            <span><strong className="font-semibold text-foreground">PIC:</strong> <strong className="font-semibold text-foreground">{task.pic || 'belum ditentukan'}</strong></span> · {task.start_date ? format(parseISO(task.start_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'} – {task.end_date ? format(parseISO(task.end_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'}
                           </p>
                           {task.description && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{task.description}</p>}
                         </div>
@@ -305,7 +314,7 @@ export function ProjectTaskListSection({ tasks, loading, project, isSuperAdmin, 
                       <div className="ml-5 mt-3 space-y-2 border-l pl-3">
                         {subtasks.map(subtask => (
                           <div key={subtask.id} className="grid grid-cols-1 gap-2 rounded border bg-muted/30 p-2.5 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
-                            <div className="flex min-w-0 items-start gap-2"><CornerDownRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><div className="min-w-0"><p className="font-medium">{subtask.wbs_number && <span className="mr-2 text-muted-foreground">{subtask.wbs_number}</span>}{subtask.name}</p><p className="text-sm text-muted-foreground">{subtask.pic || 'PIC belum ditentukan'} · {subtask.start_date ? format(parseISO(subtask.start_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'} – {subtask.end_date ? format(parseISO(subtask.end_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'}</p></div></div>
+                            <div className="flex min-w-0 items-start gap-2"><CornerDownRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><div className="min-w-0"><p className="font-medium">{subtask.wbs_number && <span className="mr-2 text-muted-foreground">{subtask.wbs_number}</span>}{subtask.name}</p><p className="text-sm text-muted-foreground"><span><strong className="font-semibold text-foreground">PIC:</strong> <strong className="font-semibold text-foreground">{subtask.pic || 'belum ditentukan'}</strong></span> · {subtask.start_date ? format(parseISO(subtask.start_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'} – {subtask.end_date ? format(parseISO(subtask.end_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'}</p></div></div>
                             <div className="flex flex-wrap items-center gap-2 md:justify-end">{isSuperAdmin ? <Select value={displayedStatus(subtask)} onValueChange={value => updateStatus(subtask, value as TaskStatus)}><SelectTrigger className="h-8 w-36" aria-label={`Status ${subtask.name}`}><SelectValue /></SelectTrigger><SelectContent>{Object.entries(statusLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select> : <Badge variant="outline">{statusLabels[displayedStatus(subtask)]}</Badge>}{isSuperAdmin ? <ProgressControl task={subtask} progress={displayedProgress(subtask)} onSave={updateProgress} /> : <Badge variant="secondary">{displayedProgress(subtask)}%</Badge>}{taskActions(subtask)}</div>
                           </div>
                         ))}
@@ -318,6 +327,7 @@ export function ProjectTaskListSection({ tasks, loading, project, isSuperAdmin, 
           </section>
         ))}
       </CardContent>
+      )}
       <AddPhaseDialog
         open={addPhaseOpen}
         onClose={() => setAddPhaseOpen(false)}

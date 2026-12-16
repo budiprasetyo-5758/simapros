@@ -303,6 +303,14 @@ export interface ProjectSummary {
   overdueCount: number;
 }
 
+export function isTaskOverdue(
+  task: Pick<GanttTask, 'end_date' | 'status'>,
+  today: Date = new Date(),
+): boolean {
+  const end = parseLocalDate(task.end_date);
+  return end !== null && task.status !== 'completed' && end < (parseLocalDate(today) ?? today);
+}
+
 export function computeProjectSummary(
   tasks: Pick<GanttTask, 'start_date' | 'end_date' | 'progress' | 'status'>[],
   today: Date = new Date(),
@@ -339,10 +347,7 @@ export function computeProjectSummary(
     durationDays: startDate && endDate ? getDurationDays(startDate, endDate) : 0,
     startDate: startDate ? toISODate(startDate) : null,
     endDate: endDate ? toISODate(endDate) : null,
-    overdueCount: tasks.filter((t) => {
-      const end = parseLocalDate(t.end_date);
-      return end !== null && t.status !== 'completed' && end < todayDate;
-    }).length,
+    overdueCount: tasks.filter((t) => isTaskOverdue(t, todayDate)).length,
   };
 }
 

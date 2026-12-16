@@ -7,6 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   buildWbsTree,
   computeProjectSummary,
+  isTaskOverdue,
   parseLocalDate,
   type TimelineTree,
 } from '@/lib/timeline';
@@ -69,6 +70,13 @@ export function TaskTimeline({
 }: TaskTimelineProps) {
   const tree: TimelineTree = useMemo(() => buildWbsTree(tasks), [tasks]);
   const summary = useMemo(() => computeProjectSummary(tasks), [tasks]);
+  const overdueTasks = useMemo(
+    () =>
+      tasks
+        .filter((task) => isTaskOverdue(task))
+        .sort((a, b) => (a.end_date || '').localeCompare(b.end_date || '')),
+    [tasks],
+  );
   const state = useTimelineState({ projectStartDate, projectEndDate, tasks });
   const allPhases = tree.phases.map((group) => group.phase);
   const allCollapsed = allPhases.length > 0 && allPhases.every((phase) => state.collapsedPhases.has(phase));
@@ -89,7 +97,12 @@ export function TaskTimeline({
   return (
     <TooltipProvider delayDuration={150}>
       <div className={cn('flex flex-col gap-3 p-3 sm:p-4', isFullscreen && 'min-h-0 flex-1')}>
-        <TimelineHeaderStats summary={summary} periodLabel={formatPeriod(projectStartDate, projectEndDate)} />
+        <TimelineHeaderStats
+          summary={summary}
+          periodLabel={formatPeriod(projectStartDate, projectEndDate)}
+          overdueTasks={overdueTasks}
+          onOpenTask={onOpenTask}
+        />
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TimelineViewToggle

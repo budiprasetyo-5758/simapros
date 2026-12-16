@@ -19,7 +19,7 @@ import { ConfirmChangeDialog } from '@/components/project/ConfirmChangeDialog';
 import { AdminTaskEditDialog } from '@/components/project/AdminTaskEditDialog';
 import { AddTaskDialog } from '@/components/project/AddTaskDialog';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Plus, Search, Pencil, Trash2, GripVertical } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, GripVertical, Pin, PinOff } from 'lucide-react';
 
 type Column = { id: string; storage_id?: string; name: string; sort_order: number; is_default: boolean; default_status: TaskStatus | null };
 const DEFAULT_COLUMNS: Column[] = [
@@ -60,13 +60,14 @@ function KanbanCard({ task, parent, subtasks, overdue, canManage, onOpen, onOpen
 
 function KanbanDropZone({ columnId, children }: { columnId: string; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id: `drop:${columnId}` });
-  return <div ref={setNodeRef} className={`min-h-24 space-y-2 rounded-sm ${isOver ? 'bg-primary/5' : ''}`}>{children}</div>;
+  // shortcut: tugas tetap dirender semua (bukan virtualisasi); kartu yang digeser keluar area scroll bisa terpotong, ganti ke DragOverlay bila dikeluhkan
+  return <div ref={setNodeRef} className={`max-h-[70vh] min-h-24 space-y-2 overflow-y-auto overscroll-contain rounded-sm ${isOver ? 'bg-primary/5' : ''}`}>{children}</div>;
 }
 
-function SortableColumn({ column, count, canManage, onEdit, onDelete, children }: { column: Column; count: number; canManage: boolean; onEdit: () => void; onDelete: () => void; children: React.ReactNode }) {
-  const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: `column:${column.id}`, disabled: !canManage });
+function SortableColumn({ column, count, canManage, pinned, onTogglePin, onEdit, onDelete, children }: { column: Column; count: number; canManage: boolean; pinned: boolean; onTogglePin: () => void; onEdit: () => void; onDelete: () => void; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: `column:${column.id}`, disabled: !canManage || pinned });
   return <section ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className="w-[min(86vw,320px)] shrink-0 snap-start rounded-lg border bg-muted/30 p-3 sm:w-72" aria-label={`Kolom ${column.name}`}>
-     <div className="mb-3 flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><button type="button" {...attributes} {...listeners} disabled={!canManage} aria-label={`Urutkan kolom ${column.name}`} className="touch-none cursor-grab rounded-sm p-1 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"><GripVertical className="h-4 w-4" /></button><h3 className="truncate font-semibold">{column.name}</h3><Badge variant="secondary">{count}</Badge></div>{canManage && !column.is_default && <div className="flex items-center"><Button variant="ghost" size="icon" aria-label={`Ubah nama kolom ${column.name}`} onClick={onEdit}><Pencil className="h-4 w-4" /></Button><Button variant="ghost" size="icon" aria-label={`Hapus kolom ${column.name}`} onClick={onDelete}><Trash2 className="h-4 w-4 text-destructive" /></Button></div>}</div>
+     <div className="mb-3 flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><button type="button" {...attributes} {...listeners} disabled={!canManage || pinned} aria-label={pinned ? `Kolom ${column.name} di-pin, tidak bisa digeser` : `Urutkan kolom ${column.name}`} className="touch-none cursor-grab rounded-sm p-1 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"><GripVertical className="h-4 w-4" /></button><h3 className="truncate font-semibold">{column.name}</h3><Badge variant="secondary">{count}</Badge></div>{canManage && <div className="flex items-center"><Button variant="ghost" size="icon" aria-label={pinned ? `Lepas pin kolom ${column.name}` : `Pin kolom ${column.name}`} aria-pressed={pinned} onClick={onTogglePin}>{pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}</Button>{!column.is_default && <><Button variant="ghost" size="icon" aria-label={`Ubah nama kolom ${column.name}`} onClick={onEdit}><Pencil className="h-4 w-4" /></Button><Button variant="ghost" size="icon" aria-label={`Hapus kolom ${column.name}`} onClick={onDelete}><Trash2 className="h-4 w-4 text-destructive" /></Button></>}</div>}</div>
     {children}
   </section>;
 }
@@ -105,6 +106,7 @@ export function ProjectKanbanBoard({ project, tasks, loading, canManage, canEdit
   const [completedView, setCompletedView] = useState(false);
   const [savingColumns, setSavingColumns] = useState(false);
   const [pageSizeByColumn, setPageSizeByColumn] = useState<Record<string, number>>({});
+  const [pinnedColumnIds, setPinnedColumnIds] = useState<string[]>([]);
   const [optimisticTasks, setOptimisticTasks] = useState<GanttTask[] | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }), useSensor(KeyboardSensor));
 
@@ -134,6 +136,29 @@ export function ProjectKanbanBoard({ project, tasks, loading, canManage, canEdit
     })();
     return () => { active = false; };
   }, [project.id, toast]);
+
+  // Pin kolom hanya tersimpan di browser ini (per proyek), tidak di database.
+  const pinStorageKey = `kanban-pinned-columns:${project.id}`;
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(pinStorageKey);
+      setPinnedColumnIds(raw ? (JSON.parse(raw) as string[]) : []);
+    } catch {
+      setPinnedColumnIds([]);
+    }
+  }, [pinStorageKey]);
+
+  const togglePin = (columnId: string) => {
+    setPinnedColumnIds(current => {
+      const next = current.includes(columnId) ? current.filter(id => id !== columnId) : [...current, columnId];
+      try {
+        localStorage.setItem(pinStorageKey, JSON.stringify(next));
+      } catch {
+        // storage diblokir/penuh: pin tetap berlaku selama sesi ini
+      }
+      return next;
+    });
+  };
 
   const boardTasks = optimisticTasks || tasks;
   useEffect(() => { setOptimisticTasks(null); }, [tasks]);
@@ -258,12 +283,21 @@ export function ProjectKanbanBoard({ project, tasks, loading, canManage, canEdit
 
   const handleColumnDrag = async ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
-    const oldIndex = columnDragOrder.indexOf(String(active.id).replace(/^column:/, ''));
-    const targetId = String(over.id).replace(/^column:/, '');
-    const newIndex = columnDragOrder.indexOf(targetId);
-    if (oldIndex < 0 || newIndex < 0) return;
-    const order = arrayMove(columnDragOrder, oldIndex, newIndex);
-    const next = order.map(id => columns.find(column => column.id === id)).filter((column): column is Column => !!column);
+    const activeId = String(active.id).replace(/^column:/, '');
+    const targetId = String(over.id).replace(/^(column|drop):/, '');
+    const targetIndex = columnDragOrder.indexOf(targetId);
+    if (targetIndex < 0 || pinnedColumnIds.includes(activeId)) return;
+
+    // Kolom pinned tidak ikut diurutkan: hanya kolom lain yang bergeser di antara slot yang tersisa.
+    const pinned = new Set(pinnedColumnIds);
+    const unpinned = columnDragOrder.filter(id => !pinned.has(id));
+    const from = unpinned.indexOf(activeId);
+    if (from < 0) return;
+    const to = columnDragOrder.slice(0, targetIndex).filter(id => !pinned.has(id)).length;
+    const movedUnpinned = arrayMove(unpinned, from, to);
+    let cursor = 0;
+    const merged = columnDragOrder.map(id => (pinned.has(id) ? id : movedUnpinned[cursor++]));
+    const next = merged.map(id => columns.find(column => column.id === id)).filter((column): column is Column => !!column);
     await saveColumns(next);
   };
 
@@ -339,8 +373,8 @@ export function ProjectKanbanBoard({ project, tasks, loading, canManage, canEdit
       {(canManage || executorCanEditDetails) && <Button variant="outline" onClick={() => setNewColumn(true)}>Tambah Kolom</Button>}
     </div>
     {loading || columnsLoading || columnsProjectId !== project.id ? <p className="py-10 text-center text-sm text-muted-foreground" role="status">Memuat Kanban...</p> : columnsError || tasksError ? <div role="alert" className="py-10 text-center"><p>Data Kanban gagal dimuat atau dipulihkan.</p><p className="text-sm text-muted-foreground">Periksa koneksi dan muat ulang halaman sebelum melanjutkan.</p></div> : completedView ? <div className="space-y-2">{displayTasks?.length ? displayTasks.map(task => <Card key={task.id}><CardContent className="flex flex-wrap justify-between gap-2 p-3"><span>{task.name}{task.parent_task_id && <span className="text-muted-foreground"> · Subtask dari {parents.get(task.parent_task_id)?.name}</span>}</span><span className="text-sm text-muted-foreground">{task.pic || 'PIC belum ditentukan'} · Selesai {(task.completed_at && format(parseISO(task.completed_at), 'd MMM yyyy', { locale: localeId })) || 'tanggal belum tercatat'}</span></CardContent></Card>) : <p className="text-center text-muted-foreground">Belum ada task selesai.</p>}</div> : !boardTasks.length ? <div className="py-10 text-center text-muted-foreground">Belum ada task pada proyek ini.</div> : <DndContext sensors={sensors} collisionDetection={args => String(args.active.id).startsWith('column:') ? closestCorners(args) : pointerWithin(args)} onDragEnd={handleDragEnd}>
-          <SortableContext items={columnDragOrder.map(id => `column:${id}`)} strategy={horizontalListSortingStrategy}><div className="flex snap-x gap-3 overflow-x-auto pb-3">
-          {columnOrder.map(column => <SortableColumn key={column.id} column={column} count={filteredTasks.filter(task => getColumnId(task) === column.id).length} canManage={canManage || executorCanEditDetails} onEdit={() => { setColumnName(column.name); setNewColumn(true); setDeleteColumn(column); }} onDelete={() => setDeleteColumn(column)}>
+          <SortableContext items={columnDragOrder.filter(id => !pinnedColumnIds.includes(id)).map(id => `column:${id}`)} strategy={horizontalListSortingStrategy}><div className="flex snap-x gap-3 overflow-x-auto pb-3">
+          {columnOrder.map(column => <SortableColumn key={column.id} column={column} count={filteredTasks.filter(task => getColumnId(task) === column.id).length} canManage={canManage || executorCanEditDetails} pinned={pinnedColumnIds.includes(column.id)} onTogglePin={() => togglePin(column.id)} onEdit={() => { setColumnName(column.name); setNewColumn(true); setDeleteColumn(column); }} onDelete={() => setDeleteColumn(column)}>
             <SortableContext items={visibleCardsFor(column.id).map(task => task.id)} strategy={verticalListSortingStrategy}><KanbanDropZone columnId={column.id}>{visibleCardsFor(column.id).map(task => <KanbanCard key={task.id} task={task} parent={task.parent_task_id ? parents.get(task.parent_task_id) : undefined} subtasks={boardTasks.filter(child => child.parent_task_id === task.id)} overdue={!!task.end_date && task.end_date < today && task.status !== 'completed'} canManage={canManage} onOpen={() => canEditDetails ? setEditing(task) : setSelected(task)} onOpenSubtasks={() => setSelected(task)} />)}</KanbanDropZone></SortableContext>
           {visibleCardsFor(column.id).length < filteredTasks.filter(task => getColumnId(task) === column.id).length && <Button variant="ghost" className="mt-2 w-full" onClick={() => setPageSizeByColumn(current => ({ ...current, [column.id]: (current[column.id] || 16) + 16 }))}>Muat 16 task lagi</Button>}
            {(canManage || executorCanEditDetails) && <Button variant="ghost" className="mt-2 w-full justify-start" onClick={() => setAddingTo(column)}><Plus className="mr-2 h-4 w-4" />Tambah task</Button>}
@@ -352,7 +386,7 @@ export function ProjectKanbanBoard({ project, tasks, loading, canManage, canEdit
     <ConfirmChangeDialog open={!!deleteColumn && !newColumn} onClose={() => setDeleteColumn(null)} onConfirm={handleColumnDelete} title={`Hapus kolom ${deleteColumn?.name || ''}?`} description="Kartu pada kolom ini dipindahkan ke Not Started." />
     <AddTaskDialog open={!!addingTo} onClose={() => setAddingTo(null)} projectStartDate={project.start_date || ''} projectEndDate={project.end_date || ''} parentTask={null} siblingTasks={tasks} phase="" onSubmit={createTask} />
      <Dialog open={!!selected} onOpenChange={open => !open && setSelected(null)}><DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto"><DialogHeader><DialogTitle className="text-xl">{selected?.name}</DialogTitle></DialogHeader>{selected && <div className="space-y-5 text-sm"><div className="space-y-1 text-muted-foreground"><p>{selected.description || 'Tidak ada deskripsi.'}</p><p>PIC: {selected.pic || 'Belum ditentukan'} · Fase: {selected.phase || 'Tanpa fase'}</p><p>Tanggal: {selected.start_date} - {selected.end_date}</p><p>Progress: {selected.progress}%</p></div>{canEditDetails && <div className="flex flex-wrap gap-2">{!selected.parent_task_id && <Button variant="outline" onClick={() => { setParentTask(selected); setSubtaskOpen(true); }}>Tambah subtask</Button>}<Button variant="destructive" onClick={() => setDeleteTask(selected)}>Hapus task</Button></div>}<section className="space-y-3 border-t pt-4"><div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Subtask</h3><span className="text-muted-foreground">{tasks.filter(task => task.parent_task_id === selected.id && task.status === 'completed').length}/{tasks.filter(task => task.parent_task_id === selected.id).length} selesai</span></div>{tasks.filter(task => task.parent_task_id === selected.id).map(task => <div key={task.id} className="space-y-2 border-b pb-3"><div className="flex min-h-11 items-center justify-between gap-3"><label className="flex min-w-0 items-center gap-3"><Checkbox disabled={!canEditDetails} checked={task.status === 'completed'} aria-label={`Tandai ${task.name} selesai`} onCheckedChange={checked => { void onUpdateTask(task.id, { status: checked ? 'completed' : 'not_started' }).then(result => { if (!result.success) toast({ title: 'Gagal mengubah status subtask', variant: 'destructive' }); }); }} /><span className={task.status === 'completed' ? 'text-muted-foreground line-through' : 'font-medium'}>{task.name}</span></label>{canEditDetails && <Button size="sm" variant="destructive" onClick={() => setDeleteTask(task)}>Hapus</Button>}</div><div className="flex items-center gap-3 pl-8"><span className="w-9 text-xs text-muted-foreground">{task.progress}%</span><div role="progressbar" aria-label={`Progress ${task.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={task.progress} className="h-2 flex-1 overflow-hidden rounded bg-muted"><div className="h-full bg-primary transition-[width] duration-200" style={{ width: `${task.progress}%` }} /></div></div></div>)}{tasks.every(task => task.parent_task_id !== selected.id) && <p className="py-4 text-center text-muted-foreground">Belum ada subtask.</p>}</section></div>}</DialogContent></Dialog>
-    {isSuperAdmin && <AdminTaskEditDialog open={!!editing} onClose={() => setEditing(null)} task={editing} projectStartDate={project.start_date || ''} projectEndDate={project.end_date || ''} onSubmit={onUpdateTask} />}
+    {isSuperAdmin && <AdminTaskEditDialog open={!!editing} onClose={() => setEditing(null)} task={editing} projectStartDate={project.start_date || ''} projectEndDate={project.end_date || ''} onSubmit={onUpdateTask} onDelete={() => { setDeleteTask(editing); setEditing(null); }} />}
     <AddTaskDialog open={subtaskOpen} onClose={() => setSubtaskOpen(false)} projectStartDate={parentTask?.start_date || project.start_date || ''} projectEndDate={project.end_date || ''} parentTask={parentTask} siblingTasks={tasks} phase={parentTask?.phase || ''} onSubmit={async data => { if (!parentTask) return { success: false }; const target = columns.find(column => column.id === getColumnId(parentTask)); const status = target?.default_status || parentTask.status; const result = await onAddTask({ project_id: project.id, name: data.name, description: data.description, pic: data.pic, start_date: data.start_date, end_date: data.end_date, status, wbs_number: data.wbs_number, monev: data.monev, phase: data.phase, parent_task_id: parentTask.id, progress: 0, completed_at: null, kanban_column_id: target?.is_default ? null : target?.id || null, kanban_order: cardsFor(target?.id || 'not_started').length }); if (result.success) setSubtaskOpen(false); return result; }} />
     <ConfirmChangeDialog open={!!deleteTask} onClose={() => setDeleteTask(null)} onConfirm={removeTask} title={`Hapus task ${deleteTask?.name || ''}?`} description="Task dan semua subtask terkait akan dihapus. Tindakan ini tidak dapat dibatalkan." />
   </div>;

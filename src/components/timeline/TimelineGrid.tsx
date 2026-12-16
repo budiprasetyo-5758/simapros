@@ -49,14 +49,24 @@ function deliverableLabel(task: GanttTask): string {
   return parseAttachmentUrls(task.deliverable_result).map(attachmentFileName).join(', ');
 }
 
-function detailLine(task: GanttTask): string | undefined {
-  const parts = [
-    task.pic ? `PIC: ${task.pic}` : '',
+function detailLine(task: GanttTask) {
+  const rest = [
     task.monev ? `Monev: ${task.monev}` : '',
     task.problem ? `Kendala: ${task.problem}` : '',
     deliverableLabel(task) ? `Deliverable: ${deliverableLabel(task)}` : '',
   ].filter(Boolean);
-  return parts.length ? parts.join(' · ') : undefined;
+  if (!task.pic && !rest.length) return undefined;
+  return (
+    <>
+      {task.pic && (
+        <>
+          <span><strong className="font-semibold text-foreground">PIC:</strong> <strong className="font-semibold text-foreground">{task.pic}</strong></span>
+          {rest.length > 0 && ' · '}
+        </>
+      )}
+      {rest.join(' · ')}
+    </>
+  );
 }
 
 function taskTooltip(task: GanttTask) {

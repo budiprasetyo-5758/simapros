@@ -17,6 +17,7 @@ interface AdminTaskEditDialogProps {
   projectStartDate: string;
   projectEndDate: string;
   onSubmit: (taskId: string, updates: Partial<GanttTask>) => Promise<{ success: boolean }>;
+  onDelete?: () => void;
 }
 
 export function AdminTaskEditDialog({
@@ -26,6 +27,7 @@ export function AdminTaskEditDialog({
   projectStartDate,
   projectEndDate,
   onSubmit,
+  onDelete,
 }: AdminTaskEditDialogProps) {
   const [form, setForm] = useState({
     name: '',
@@ -238,6 +240,11 @@ export function AdminTaskEditDialog({
             {isSubmitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
             Simpan
           </Button>
+          {onDelete && (
+            <Button variant="destructive" onClick={onDelete} disabled={isSubmitting}>
+              Hapus
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

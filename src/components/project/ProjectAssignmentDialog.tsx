@@ -42,11 +42,11 @@ export function ProjectAssignmentDialog({
 
   const fetchUsers = async () => {
     setUsersLoading(true);
-    // Fetch only users with 'user' role (not admin/super_admin)
+    // Fetch project executors and regular users (admin/super_admin tidak bisa di-assign)
     const { data: userRoles, error: rolesError } = await supabase
       .from('user_roles')
       .select('user_id')
-      .eq('role', 'user');
+      .in('role', ['user', 'project_executor']);
 
     if (rolesError || !userRoles) {
       setUsersLoading(false);

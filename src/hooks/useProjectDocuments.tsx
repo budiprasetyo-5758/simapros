@@ -62,6 +62,30 @@ export function useProjectDocuments(projectId: string) {
     },
   });
 
+  const updateDocument = useMutation({
+    mutationFn: async (doc: {
+      id: string;
+      document_name: string;
+      category: string;
+      description?: string | null;
+      document_url?: string;
+    }) => {
+      const { id, ...fields } = doc;
+      const { error } = await supabase
+        .from('project_documents' as any)
+        .update({ ...fields, updated_at: new Date().toISOString() })
+        .eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-documents', projectId] });
+      toast({ title: 'Dokumen berhasil diperbarui' });
+    },
+    onError: (err: any) => {
+      toast({ title: 'Gagal memperbarui dokumen', description: err.message, variant: 'destructive' });
+    },
+  });
+
   const deleteDocument = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase.from('project_documents' as any).delete().eq('id', id);
@@ -76,5 +100,5 @@ export function useProjectDocuments(projectId: string) {
     },
   });
 
-  return { documents, isLoading, addDocument, deleteDocument };
+  return { documents, isLoading, addDocument, updateDocument, deleteDocument };
 }

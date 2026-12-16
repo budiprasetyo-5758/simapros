@@ -4,19 +4,24 @@ import { id as localeId } from 'date-fns/locale';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { useProjectDocuments, DOCUMENT_CATEGORIES } from '@/hooks/useProjectDocuments';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useProjectDocuments, DOCUMENT_CATEGORIES, type ProjectDocument } from '@/hooks/useProjectDocuments';
 import { useAuth } from '@/hooks/useAuth';
 import { AddDocumentDialog } from './AddDocumentDialog';
-import { FileText, Download, Trash2, Plus } from 'lucide-react';
+import { FileText, Download, Trash2, Plus, Pencil, Eye } from 'lucide-react';
 
 interface ProjectDocumentsSectionProps {
   projectId: string;
   canManage: boolean;
 }
 
+const isPdfUrl = (url: string) => /\.pdf(\?|#|$)/i.test(url);
+
 export function ProjectDocumentsSection({ projectId, canManage }: ProjectDocumentsSectionProps) {
   const { documents, isLoading, deleteDocument } = useProjectDocuments(projectId);
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [editingDocument, setEditingDocument] = useState<ProjectDocument | null>(null);
+  const [previewDocument, setPreviewDocument] = useState<ProjectDocument | null>(null);
 
   // Group by category
   const grouped = documents.reduce<Record<string, typeof documents>>((acc, doc) => {
@@ -69,15 +74,23 @@ export function ProjectDocumentsSection({ projectId, canManage }: ProjectDocumen
                             )}
                           </div>
                           <div className="flex items-center gap-1 flex-shrink-0">
+                            <Button variant="ghost" size="icon" aria-label={`Pratinjau dokumen ${doc.document_name}`} onClick={() => setPreviewDocument(doc)}>
+                              <Eye className="w-4 h-4" />
+                            </Button>
                             <Button variant="ghost" size="icon" asChild>
-                              <a href={doc.document_url} target="_blank" rel="noopener noreferrer">
+                              <a href={doc.document_url} target="_blank" rel="noopener noreferrer" aria-label={`Unduh dokumen ${doc.document_name}`}>
                                 <Download className="w-4 h-4" />
                               </a>
                             </Button>
                             {canManage && (
-                              <Button variant="ghost" size="icon" onClick={() => deleteDocument.mutate(doc.id)} className="text-destructive hover:text-destructive">
+                              <>
+                              <Button variant="ghost" size="icon" aria-label={`Edit dokumen ${doc.document_name}`} onClick={() => setEditingDocument(doc)}>
+                                <Pencil className="w-4 h-4" />
+                              </Button>
+                              <Button variant="ghost" size="icon" aria-label={`Hapus dokumen ${doc.document_name}`} onClick={() => deleteDocument.mutate(doc.id)} className="text-destructive hover:text-destructive">
                               <Trash2 className="w-4 h-4" />
                             </Button>
+                              </>
                             )}
                           </div>
                         </div>
@@ -92,6 +105,38 @@ export function ProjectDocumentsSection({ projectId, canManage }: ProjectDocumen
       </Card>
 
       <AddDocumentDialog open={showAddDialog} onOpenChange={setShowAddDialog} projectId={projectId} />
+      <AddDocumentDialog
+        open={!!editingDocument}
+        onOpenChange={open => !open && setEditingDocument(null)}
+        projectId={projectId}
+        document={editingDocument}
+      />
+
+      <Dialog open={!!previewDocument} onOpenChange={open => !open && setPreviewDocument(null)}>
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-4xl">
+          <DialogHeader>
+            <DialogTitle className="truncate">{previewDocument?.document_name}</DialogTitle>
+          </DialogHeader>
+          {previewDocument && isPdfUrl(previewDocument.document_url) ? (
+            <iframe
+              src={previewDocument.document_url}
+              title={`Pratinjau ${previewDocument.document_name}`}
+              className="h-[70vh] w-full rounded-md border"
+            />
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Pratinjau di halaman hanya tersedia untuk file PDF. File Excel perlu dibuka di aplikasi Anda.
+              </p>
+              <Button asChild variant="outline" className="gap-2">
+                <a href={previewDocument?.document_url} target="_blank" rel="noopener noreferrer">
+                  <Download className="w-4 h-4" /> Buka file
+                </a>
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

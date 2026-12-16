@@ -990,11 +990,6 @@ export default function ProjectDetail() {
           </Card>
         )}
 
-        {/* Project Documents Section */}
-        {(project.status === 'approved' || project.status === 'active') && (
-          <ProjectDocumentsSection projectId={project.id} canManage={isSuperAdmin || project.requester_id === user.id} />
-        )}
-
         {project.admin_note && (
           <Card className={cn(
             "border-l-4",
@@ -1018,31 +1013,6 @@ export default function ProjectDetail() {
             onUpdate={() => {
               window.location.reload();
             }}
-          />
-        )}
-
-        {/* Monev Summary Section - Only for approved projects */}
-        {project.status === 'approved' && (
-          <MonevSummarySection
-            project={project}
-            tasks={tasks}
-            isSuperAdmin={isSuperAdmin}
-            onUpdate={() => {
-              // Force refetch projects
-              window.location.reload();
-            }}
-          />
-        )}
-
-        {project.status === 'approved' && (
-          <ProjectTaskListSection
-            tasks={tasks}
-            loading={tasksLoading}
-            project={project}
-            isSuperAdmin={isSuperAdmin}
-            onAddTask={addTask}
-            onUpdateTask={updateTask}
-            onDeleteTask={deleteTask}
           />
         )}
 
@@ -1186,6 +1156,35 @@ export default function ProjectDetail() {
             </TabsContent>
 
           </Tabs>
+        )}
+
+        {project.status === 'approved' && (
+          <ProjectTaskListSection
+            tasks={tasks}
+            loading={tasksLoading}
+            project={project}
+            isSuperAdmin={isSuperAdmin}
+            onAddTask={addTask}
+            onUpdateTask={updateTask}
+            onDeleteTask={deleteTask}
+          />
+        )}
+
+        {/* Project Documents Section */}
+        {(project.status === 'approved' || project.status === 'active') && (
+          <ProjectDocumentsSection projectId={project.id} canManage={isSuperAdmin || project.requester_id === user.id} />
+        )}
+
+        {/* Monev Summary Section - Only for approved projects */}
+        {project.status === 'approved' && (
+          <MonevSummarySection
+            project={project}
+            tasks={tasks}
+            isSuperAdmin={isSuperAdmin}
+            onUpdate={() => {
+              window.location.reload();
+            }}
+          />
         )}
       </div>
 
