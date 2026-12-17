@@ -8,11 +8,20 @@ import { useMasterProyek } from "@/hooks/useMasterProyek";
 import { useEditRequestCounts } from "@/hooks/useEditRequestCounts";
 import { FileText, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Share2, Link2, Copy, Check, X, Clock, Info } from "lucide-react";
 import { ProjectActivityChart } from "@/components/dashboard/ProjectActivityChart";
+import { DashboardTodoList } from "@/components/dashboard/DashboardTodoList";
+import { DashboardDateFilter } from "@/components/dashboard/DashboardDateFilter";
+import {
+  createDefaultDashboardDateFilter,
+  describeDashboardDateFilter,
+  matchesDashboardDateFilter,
+  type DashboardDateFilterValue,
+} from "@/lib/dashboardDateFilter";
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
@@ -106,7 +115,7 @@ const PAGE_SIZE_OPTIONS = [12, 24, 36, 48];
 function PageSizeSelect({ value, onChange }: { value: number; onChange: (value: number) => void }) {
   return (
     <Select value={String(value)} onValueChange={(nextValue) => onChange(Number(nextValue))}>
-      <SelectTrigger className="w-full sm:w-[150px]">
+      <SelectTrigger className="w-[150px]" aria-label="Jumlah proyek per halaman">
         <SelectValue placeholder="Tampilkan" />
       </SelectTrigger>
       <SelectContent>
@@ -183,6 +192,7 @@ export default function Index() {
   const [overdueTasks, setOverdueTasks] = useState<(GanttTask & { project_title: string; master_proyek_id?: string })[]>([]);
   const [showAllOverdueTasks, setShowAllOverdueTasks] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [dateFilter, setDateFilter] = useState<DashboardDateFilterValue>(createDefaultDashboardDateFilter);
   const [priorityDecisionProject, setPriorityDecisionProject] = useState<Project | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   // Proyek eksekutor dibatasi ke yang di-assign atau yang ia buat sendiri.
@@ -211,7 +221,18 @@ useEffect(() => {
 
   // Semua daftar card memakai kunci reset yang sama agar pagination kembali ke
   // halaman pertama ketika filter, pencarian, atau urutan berubah.
-  const filterResetKey = [searchQuery, masterFilter, picFilter, progressFilter, sortBy].join('|');
+  const filterResetKey = [
+    searchQuery,
+    masterFilter,
+    picFilter,
+    progressFilter,
+    sortBy,
+    dateFilter.mode,
+    dateFilter.month,
+    dateFilter.day,
+    dateFilter.start,
+    dateFilter.end,
+  ].join('|');
 
   // Share dashboard state
   const [showSharePopover, setShowSharePopover] = useState(false);
@@ -332,15 +353,21 @@ useEffect(() => {
       )
     : projects;
 
+  // Papan eksekutor tetap menampilkan semua proyek yang di-assign; filter
+  // tanggal hanya berlaku pada dashboard utama.
+  const dateFilteredProjects = isProjectExecutor && !isSuperAdmin
+    ? displayProjects
+    : displayProjects.filter((project) => matchesDashboardDateFilter(project.created_at, dateFilter));
+
   // Apply search filter
   let filteredProjects = searchQuery.trim()
-    ? displayProjects.filter(p =>
+    ? dateFilteredProjects.filter(p =>
       p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.unit.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.requester_name.toLowerCase().includes(searchQuery.toLowerCase())
     )
-    : displayProjects;
+    : dateFilteredProjects;
 
   // Apply master proyek filter
   filteredProjects = masterFilter === "all"
@@ -375,11 +402,11 @@ useEffect(() => {
 
   const stats = {
     // Only count approved/active projects in total â€” pending, rejected, and revision are excluded
-    total: displayProjects.filter((p) => p.status === "approved" || p.status === "active").length,
-    approved: displayProjects.filter((p) => p.status === "approved" || p.status === "active").length,
-    pending: displayProjects.filter((p) => p.status === "pending" || p.status === "pending_creation").length,
-    revision: displayProjects.filter((p) => p.status === "revision").length,
-    rejected: displayProjects.filter((p) => p.status === "rejected").length,
+    total: dateFilteredProjects.filter((p) => p.status === "approved" || p.status === "active").length,
+    approved: dateFilteredProjects.filter((p) => p.status === "approved" || p.status === "active").length,
+    pending: dateFilteredProjects.filter((p) => p.status === "pending" || p.status === "pending_creation").length,
+    revision: dateFilteredProjects.filter((p) => p.status === "revision").length,
+    rejected: dateFilteredProjects.filter((p) => p.status === "rejected").length,
   };
 
   const activeProjects = filteredProjects.filter((p) => p.status === "approved" || p.status === "active");
@@ -388,8 +415,16 @@ useEffect(() => {
   // Keputusan "Ditunda" membutuhkan tanggapan pengaju atas jadwal tindak lanjut.
   const deprioritizedProjects = filteredProjects.filter((p) => p.status === "deprioritized");
 
-  // Progress status counts - computed from displayProjects (NOT filteredProjects) so counts stay stable
-  const approvedActiveUnfiltered = displayProjects.filter(p => p.status === 'approved' || p.status === 'active');
+  const dateFilterLabel = describeDashboardDateFilter(dateFilter);
+  const hasBaseActiveProjects = displayProjects.some(
+    (p) => p.status === "approved" || p.status === "active",
+  );
+  // Section tetap tampil saat filter tanggal aktif agar tombol kalender tidak hilang.
+  const showActiveProjectsSection =
+    activeProjects.length > 0 || (dateFilter.mode !== "all" && hasBaseActiveProjects);
+
+  // Progress status counts - computed from dateFilteredProjects (NOT filteredProjects) so counts stay stable
+  const approvedActiveUnfiltered = dateFilteredProjects.filter(p => p.status === 'approved' || p.status === 'active');
   const progressCounts = {
     in_progress: approvedActiveUnfiltered.filter(p => p.progress_status === 'in_progress').length,
     on_hold: approvedActiveUnfiltered.filter(p => p.progress_status === 'on_hold').length,
@@ -589,17 +624,18 @@ useEffect(() => {
                     <SelectItem value="deadline">Deadline Terdekat</SelectItem>
                   </SelectContent>
                 </Select>
-                <Select value={masterFilter} onValueChange={setMasterFilter}>
-                  <SelectTrigger className="w-full sm:w-[200px]">
-                    <SelectValue placeholder="Filter kategori" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Semua Kategori</SelectItem>
-                    {masterProyek.map((mp) => (
-                      <SelectItem key={mp.id} value={mp.id}>{mp.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={masterFilter}
+                  onValueChange={setMasterFilter}
+                  placeholder="Filter kategori"
+                  searchPlaceholder="Cari kategori..."
+                  triggerClassName="w-full sm:w-[200px]"
+                  className="w-[200px]"
+                  options={[
+                    { value: "all", label: "Semua Kategori" },
+                    ...masterProyek.map((mp) => ({ value: mp.id, label: mp.name })),
+                  ]}
+                />
               </div>
             </div>
 
@@ -872,7 +908,10 @@ useEffect(() => {
           </Card>
         </div>
 
-        <ProjectActivityChart projects={displayProjects} />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <ProjectActivityChart projects={dateFilteredProjects} />
+          <DashboardTodoList />
+        </div>
 
         {/* Only regular users can submit new projects */}
         {isRegularUser && (
@@ -956,36 +995,42 @@ useEffect(() => {
           </div>
         )}
 
-        {activeProjects.length > 0 && (
+        {showActiveProjectsSection && (
           <div className="space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              {/* Kiri & Tengah: Judul + Keterangan Warna */}
-              {/* Kanan: Filter Urutkan, PIC, dan Kategori */}
-            </div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <h2 className="text-lg font-semibold">
-                Proyek Aktif ({activeProjects.length})
-              </h2>
-
-              {/* Keterangan / Legenda Warna */}
-              <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-gray-400 inline-block" />
-                  <span>Lama</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block" />
-                  <span>Sedang / Pending</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-800 inline-block" />
-                  <span>Tinggi</span>
+            <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <h2 className="whitespace-nowrap text-lg font-semibold">
+                  Proyek Aktif ({activeProjects.length})
+                </h2>
+                {dateFilterLabel && (
+                  <Badge variant="secondary" className="font-normal">
+                    {dateFilterLabel}
+                  </Badge>
+                )}
+                <div
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+                  aria-label="Legenda warna prioritas"
+                >
+                  <span className="flex items-center gap-1">
+                    <span className="inline-block h-2 w-2 rounded-full bg-gray-400" aria-hidden="true" />
+                    Lama
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="inline-block h-2 w-2 rounded-full bg-orange-500" aria-hidden="true" />
+                    Sedang / Pending
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="inline-block h-2 w-2 rounded-full bg-blue-800" aria-hidden="true" />
+                    Tinggi
+                  </span>
                 </div>
               </div>
-              <div className="flex flex-col sm:flex-row gap-2">
+
+              <div className="flex flex-wrap items-center gap-2">
+                <DashboardDateFilter value={dateFilter} onChange={setDateFilter} />
                 <PageSizeSelect value={pageSize} onChange={setPageSize} />
                 <Select value={sortBy} onValueChange={(value) => setSortBy(value as DashboardSort)}>
-                  <SelectTrigger className="w-full sm:w-[180px]">
+                  <SelectTrigger className="w-[160px]" aria-label="Urutkan proyek">
                     <SelectValue placeholder="Urutkan" />
                   </SelectTrigger>
                   <SelectContent>
@@ -995,49 +1040,55 @@ useEffect(() => {
                     <SelectItem value="deadline">Deadline Terdekat</SelectItem>
                   </SelectContent>
                 </Select>
-                <Select value={picFilter} onValueChange={setPicFilter}>
-                  <SelectTrigger className="w-full sm:w-[200px]">
-                    <SelectValue placeholder="Filter PIC" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Semua PIC</SelectItem>
-                    {activePicOptions.map((mp) => (
-                      <SelectItem key={mp.id} value={mp.name}>{mp.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select value={masterFilter} onValueChange={setMasterFilter}>
-                  <SelectTrigger className="w-full sm:w-[200px]">
-                    <SelectValue placeholder="Filter kategori" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Semua Kategori</SelectItem>
-                    {masterProyek.map((mp) => (
-                      <SelectItem key={mp.id} value={mp.id}>
-                        {mp.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={picFilter}
+                  onValueChange={setPicFilter}
+                  placeholder="Filter PIC"
+                  searchPlaceholder="Cari PIC..."
+                  triggerClassName="w-[160px] flex-none"
+                  className="w-[200px]"
+                  options={[
+                    { value: "all", label: "Semua PIC" },
+                    ...activePicOptions.map((mp) => ({ value: mp.name, label: mp.name })),
+                  ]}
+                />
+                <SearchableSelect
+                  value={masterFilter}
+                  onValueChange={setMasterFilter}
+                  placeholder="Filter kategori"
+                  searchPlaceholder="Cari kategori..."
+                  triggerClassName="w-[180px] flex-none"
+                  className="w-[200px]"
+                  options={[
+                    { value: "all", label: "Semua Kategori" },
+                    ...masterProyek.map((mp) => ({ value: mp.id, label: mp.name })),
+                  ]}
+                />
               </div>
             </div>
 
-            <PaginatedProjectGrid
-              projects={sortedActiveProjects}
-              pageSize={pageSize}
-              resetKey={filterResetKey}
-              className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
-              renderProject={(project) => (
-                <ProjectCard
-                  key={project.id}
-                  project={project}
-                  showAdminNote={false}
-                  compact
-                  editRequestCount={getCount(project.id).total}
-                                    showObstaclesPreview={isSuperAdmin}
-                />
-              )}
-            />
+            {activeProjects.length > 0 ? (
+              <PaginatedProjectGrid
+                projects={sortedActiveProjects}
+                pageSize={pageSize}
+                resetKey={filterResetKey}
+                className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
+                renderProject={(project) => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    showAdminNote={false}
+                    compact
+                    editRequestCount={getCount(project.id).total}
+                    showObstaclesPreview={isSuperAdmin}
+                  />
+                )}
+              />
+            ) : (
+              <p className="rounded-xl border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
+                Tidak ada proyek aktif yang cocok dengan filter.
+              </p>
+            )}
           </div>
         )}
 
@@ -1063,16 +1114,20 @@ useEffect(() => {
           </div>
         )}
 
-        {filteredProjects.length === 0 && (
+        {filteredProjects.length === 0 && !showActiveProjectsSection && (
           <div className="bg-card border border-border rounded-2xl p-12 text-center">
             <FileText className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-            <h3 className="text-lg font-semibold">Belum Ada Proyek</h3>
+            <h3 className="text-lg font-semibold">
+              {dateFilter.mode !== "all" ? "Tidak Ada Proyek pada Periode Ini" : "Belum Ada Proyek"}
+            </h3>
             <p className="text-muted-foreground mt-1">
-              {isSuperAdmin
-                ? "Belum ada proyek yang diajukan."
-                : "Mulai ajukan inisiatif strategis pertama Anda."}
+              {dateFilter.mode !== "all"
+                ? "Ubah atau hapus filter tanggal untuk melihat proyek lain."
+                : isSuperAdmin
+                  ? "Belum ada proyek yang diajukan."
+                  : "Mulai ajukan inisiatif strategis pertama Anda."}
             </p>
-            {isRegularUser && (
+            {isRegularUser && dateFilter.mode === "all" && (
               <Button onClick={() => navigate("/submit")} className="mt-4">
                 Ajukan Proyek
               </Button>

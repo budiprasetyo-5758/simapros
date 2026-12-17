@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { parseLocalDate } from '@/lib/timeline';
+import { cn } from '@/lib/utils';
 import type { Project } from '@/types/project';
 
 type Metric = 'created' | 'started' | 'completed';
@@ -96,8 +97,8 @@ export function ProjectActivityChart({ projects }: { projects: Project[] }) {
   }, [projects, metric, granularity]);
 
   return (
-    <Card>
-      <CardHeader className="gap-3 pb-2">
+    <Card className={cn("flex flex-col", expanded && "h-[300px]")}>
+      <CardHeader className="shrink-0 gap-2 p-4 pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-base">Grafik Pengerjaan Proyek</CardTitle>
           <div className="flex flex-wrap items-center gap-1">
@@ -141,11 +142,13 @@ export function ProjectActivityChart({ projects }: { projects: Project[] }) {
         )}
       </CardHeader>
       {expanded && (
-      <CardContent>
+      <CardContent className="flex min-h-0 flex-1 flex-col p-4 pt-0">
         {series.length === 0 ? (
-          <p className="py-16 text-center text-sm text-muted-foreground">Belum ada data untuk grafik ini.</p>
+          <p className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+            Belum ada data untuk grafik ini.
+          </p>
         ) : (
-          <div className="h-[280px] w-full sm:h-[320px]">
+          <div className="h-full min-h-0 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={series} margin={{ top: 8, right: 12, bottom: 0, left: -16 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { UserPlus, X, User } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Badge } from '@/components/ui/badge';
 import { useProjectAssignments, ProjectAssignment } from '@/hooks/useProjectAssignments';
 import { useAuth } from '@/hooks/useAuth';
@@ -106,32 +106,19 @@ export function ProjectAssignmentDialog({
         <div className="space-y-4">
           {/* Add User Section */}
           <div className="flex gap-2">
-            <Select 
-              value={selectedUserId} 
+            <SearchableSelect
+              value={selectedUserId}
               onValueChange={setSelectedUserId}
               disabled={usersLoading}
-            >
-              <SelectTrigger className="flex-1">
-                <SelectValue placeholder="Pilih user..." />
-              </SelectTrigger>
-              <SelectContent>
-                {availableUsers.map(user => (
-                  <SelectItem key={user.id} value={user.id}>
-                    <div className="flex flex-col">
-                      <span>{user.name}</span>
-                      {user.email && (
-                        <span className="text-xs text-muted-foreground">{user.email}</span>
-                      )}
-                    </div>
-                  </SelectItem>
-                ))}
-                {availableUsers.length === 0 && (
-                  <SelectItem value="none" disabled>
-                    Tidak ada user tersedia
-                  </SelectItem>
-                )}
-              </SelectContent>
-            </Select>
+              placeholder="Pilih user..."
+              searchPlaceholder="Cari nama atau email..."
+              emptyText="Tidak ada user tersedia"
+              options={availableUsers.map(user => ({
+                value: user.id,
+                label: user.name,
+                description: user.email ?? undefined,
+              }))}
+            />
             <Button 
               onClick={handleAssign} 
               disabled={!selectedUserId || isAssigning}
