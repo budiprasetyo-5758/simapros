@@ -58,8 +58,9 @@ const stageLabels: Record<string, string> = {
 
 const progressStatusLabels: Record<string, { label: string; className: string }> = {
   in_progress: { label: 'Aktif', className: 'bg-green-500/10 text-green-600 border-green-200' },
+  on_progress: { label: 'On Progress', className: 'bg-sky-500/10 text-sky-600 border-sky-200' },
   on_hold: { label: 'Pending', className: 'bg-yellow-500/10 text-yellow-600 border-yellow-200' },
-  completed: { label: 'Selesai', className: 'bg-blue-500/10 text-blue-600 border-blue-200' },
+  completed: { label: 'Selesai', className: 'bg-slate-500/10 text-slate-600 border-slate-200' },
 };
 
 export default function ManualWeeklyReport() {

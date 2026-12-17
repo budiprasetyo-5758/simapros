@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
-import { Search, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, Calendar, Building2, AlertTriangle, ChevronRight } from 'lucide-react';
+import { Search, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, LoaderCircle, Calendar, Building2, AlertTriangle, ChevronRight } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -61,14 +61,16 @@ export default function PublicMonitoring() {
   const stats = useMemo(() => ({
     total: projects.length,
     in_progress: projects.filter(p => p.progress_status === 'in_progress').length,
+    on_progress: projects.filter(p => p.progress_status === 'on_progress').length,
     on_hold: projects.filter(p => p.progress_status === 'on_hold').length,
     completed: projects.filter(p => p.progress_status === 'completed').length,
   }), [projects]);
 
   const progressStatusConfig: Record<ProjectProgressStatus, { label: string; className: string; icon: typeof PlayCircle }> = {
     in_progress: { label: 'Aktif', className: 'text-emerald-600 bg-emerald-50 border-emerald-200', icon: PlayCircle },
+    on_progress: { label: 'On Progress', className: 'text-sky-600 bg-sky-50 border-sky-200', icon: LoaderCircle },
     on_hold: { label: 'Pending', className: 'text-amber-600 bg-amber-50 border-amber-200', icon: PauseCircle },
-    completed: { label: 'Selesai', className: 'text-blue-600 bg-blue-50 border-blue-200', icon: CheckCircle2 },
+    completed: { label: 'Selesai', className: 'text-slate-600 bg-slate-100 border-slate-200', icon: CheckCircle2 },
   };
 
   if (pageState === 'loading') return <Shell><div className="flex flex-col items-center py-20 gap-4"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600" /><p className="text-slate-500">Memuat dashboard...</p></div></Shell>;
@@ -77,10 +79,12 @@ export default function PublicMonitoring() {
   return (
     <Shell>
       {/* Stats Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
         <StatCard label="Total Proyek" value={stats.total} icon={<FolderKanban className="w-5 h-5" />} color="text-blue-600 bg-blue-50" />
         <StatCard label="Aktif" value={stats.in_progress} icon={<PlayCircle className="w-5 h-5" />} color="text-emerald-600 bg-emerald-50"
           active={progressFilter === 'in_progress'} onClick={() => setProgressFilter(progressFilter === 'in_progress' ? 'all' : 'in_progress')} />
+        <StatCard label="On Progress" value={stats.on_progress} icon={<LoaderCircle className="w-5 h-5" />} color="text-sky-600 bg-sky-50"
+          active={progressFilter === 'on_progress'} onClick={() => setProgressFilter(progressFilter === 'on_progress' ? 'all' : 'on_progress')} />
         <StatCard label="Pending" value={stats.on_hold} icon={<PauseCircle className="w-5 h-5" />} color="text-amber-600 bg-amber-50"
           active={progressFilter === 'on_hold'} onClick={() => setProgressFilter(progressFilter === 'on_hold' ? 'all' : 'on_hold')} />
         <StatCard label="Selesai" value={stats.completed} icon={<CheckCircle2 className="w-5 h-5" />} color="text-blue-600 bg-blue-50"

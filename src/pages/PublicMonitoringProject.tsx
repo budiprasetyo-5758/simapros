@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
-import { ArrowLeft, Building2, User, Calendar, FileText, ExternalLink, AlertTriangle, FolderKanban, PlayCircle, PauseCircle, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Building2, User, Calendar, FileText, ExternalLink, AlertTriangle, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, LoaderCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/integrations/supabase/client';
@@ -15,8 +15,9 @@ type PageState = 'loading' | 'invalid' | 'not_found' | 'ready';
 
 const progressStatusConfig: Record<ProjectProgressStatus, { label: string; className: string; icon: typeof PlayCircle }> = {
   in_progress: { label: 'Aktif', className: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: PlayCircle },
+  on_progress: { label: 'On Progress', className: 'bg-sky-50 text-sky-700 border-sky-200', icon: LoaderCircle },
   on_hold: { label: 'Pending', className: 'bg-amber-50 text-amber-700 border-amber-200', icon: PauseCircle },
-  completed: { label: 'Selesai', className: 'bg-blue-50 text-blue-700 border-blue-200', icon: CheckCircle2 },
+  completed: { label: 'Selesai', className: 'bg-slate-100 text-slate-600 border-slate-200', icon: CheckCircle2 },
 };
 
 export default function PublicMonitoringProject() {
@@ -173,7 +174,7 @@ export default function PublicMonitoringProject() {
 function Shell({ children, token }: { children: React.ReactNode; token?: string }) {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/40">
-      <header className="bg-white/80 backdrop-blur-md border-b border-slate-200/60 sticky top-0 z-20">
+      <header className="bg-white/80 backdrop-blur-md border-b border-slate-200/60 sticky top-0 z-50">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl overflow-hidden shadow-sm"><img src={logoImage} alt="SIMAPROS" className="w-full h-full object-cover" /></div>
           <div><h1 className="font-bold text-sm text-slate-800">SIMAPROS</h1><p className="text-[10px] text-slate-500">Dashboard Monitoring Proyek</p></div>

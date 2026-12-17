@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
-import { ArrowLeft, Building2, User, UserCheck, Calendar, Edit2, Save, X, Send, Trash2, FileText, Users, Paperclip, ExternalLink, PlayCircle, PauseCircle, CheckCircle2, Bell, Download, Share2 } from 'lucide-react';
+import { ArrowLeft, Building2, User, UserCheck, Calendar, Edit2, Save, X, Send, Trash2, FileText, Users, Paperclip, ExternalLink, PlayCircle, PauseCircle, CheckCircle2, LoaderCircle, Bell, Download, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -34,8 +34,12 @@ import { UserEditRequestDialog } from '@/components/project/UserEditRequestDialo
 import { useProjectUnitKerjaAssignments } from '@/hooks/useProjectUnitKerjaAssignments';
 import { MonevSummarySection } from '@/components/project/MonevSummarySection';
 import { ProjectTaskListSection } from '@/components/project/ProjectTaskListSection';
+import { AdminTaskEditDialog } from '@/components/project/AdminTaskEditDialog';
 import { KendalaSection } from '@/components/project/KendalaSection';
-import { Project, ProjectStage, StageNotes, ProjectProgressStatus } from '@/types/project';
+import { ProjectAssessmentEditSection } from '@/components/project/ProjectAssessmentEditSection';
+import { Project, ProjectStage, StageNotes, ProjectProgressStatus, GanttTask } from '@/types/project';
+import type { PriorityFinalDecision } from '@/types/priorityAssessment';
+import type { SopAssessmentDraft } from '@/types/sopPriority2026';
 import { useTaskEditRequests } from '@/hooks/useTaskEditRequests';
 import {
   Urgency,
@@ -50,6 +54,14 @@ import {
 } from '@/lib/priorityMatrix';
 import { finalDecisionConfig, recommendationConfig } from '@/lib/priorityScoring';
 import { buildPriorityAssessmentView } from '@/lib/priorityAssessmentView';
+import {
+  calculateSopAssessment,
+  createEmptySopAssessmentDraft,
+  createSopAssessmentDraftFromSnapshot,
+  getSopValidationErrors,
+  mapSopRecommendationToFinalDecision,
+  toSopAssessmentSubmission,
+} from '@/lib/sopPriority2026';
 import { exportPriorityAssessmentFormPdf } from '@/lib/exportPriorityAssessmentForm';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
@@ -90,8 +102,9 @@ const impactConfig: Record<string, { label: string; className: string }> = {
 
 const progressStatusConfig: Record<ProjectProgressStatus, { label: string; className: string; icon: typeof PlayCircle }> = {
   'in_progress': { label: 'Aktif', className: 'bg-success/10 text-success border-success/20', icon: PlayCircle },
+  'on_progress': { label: 'On Progress', className: 'bg-primary/10 text-primary border-primary/20', icon: LoaderCircle },
   'on_hold': { label: 'Pending', className: 'bg-warning/10 text-warning border-warning/20', icon: PauseCircle },
-  'completed': { label: 'Selesai', className: 'bg-primary/10 text-primary border-primary/20', icon: CheckCircle2 },
+  'completed': { label: 'Selesai', className: 'bg-muted text-muted-foreground border-border', icon: CheckCircle2 },
 };
 
 type ProjectWithReminder = Project & { pending_reminder_days?: number };
@@ -137,7 +150,7 @@ export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user, loading: authLoading, isAdmin, isSuperAdmin, isProjectExecutor } = useAuth();
-  const { projects, updateProject, deleteProject, loading: projectsLoading } = useProjects();
+  const { projects, updateProject, deleteProject, recordPriorityAssessment, loading: projectsLoading } = useProjects();
   const { tasks, addTask, updateTask, deleteTask, refetch: refetchTasks, loading: tasksLoading } = useGanttTasks(id || '');
   const { isAssigned, loading: assignmentLoading } = useIsAssignedToProject(id);
   const { createNewTaskRequest } = useTaskEditRequests(id);
@@ -147,6 +160,7 @@ export default function ProjectDetail() {
   const [isEditing, setIsEditing] = useState(false);
   const [isExportingAssessment, setIsExportingAssessment] = useState(false);
   const [showEditRequestDialog, setShowEditRequestDialog] = useState(false);
+  const [attachmentEditTask, setAttachmentEditTask] = useState<GanttTask | null>(null);
 
   const [showDailyReportDialog, setShowDailyReportDialog] = useState(false);
   const [showAssignmentDialog, setShowAssignmentDialog] = useState(false);
@@ -163,6 +177,15 @@ export default function ProjectDetail() {
     start_date: null as Date | null,
     end_date: null as Date | null,
   });
+  const [includeAssessmentUpdate, setIncludeAssessmentUpdate] = useState(false);
+  const [assessmentDraft, setAssessmentDraft] = useState<SopAssessmentDraft>(createEmptySopAssessmentDraft);
+  const [editFinalDecision, setEditFinalDecision] = useState<PriorityFinalDecision | ''>('');
+  const [editFinalDecisionNote, setEditFinalDecisionNote] = useState('');
+  const [editOverrideReason, setEditOverrideReason] = useState('');
+  const [editPriorityNote, setEditPriorityNote] = useState('');
+  const [editProposedStartDate, setEditProposedStartDate] = useState('');
+  const [editProposedEndDate, setEditProposedEndDate] = useState('');
+  const [editTechnicalNotes, setEditTechnicalNotes] = useState('');
 
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
@@ -239,8 +262,142 @@ export default function ProjectDetail() {
     setConfirmDialog({ open: true, title, description, onConfirm });
   };
 
+  const startEditing = () => {
+    setEditForm({
+      title: project.title,
+      description: project.description,
+      unit: project.unit,
+      pic: project.pic || '',
+      start_date: project.start_date ? parseISO(project.start_date) : null,
+      end_date: project.end_date ? parseISO(project.end_date) : null,
+    });
+    setIncludeAssessmentUpdate(false);
+    setAssessmentDraft(createSopAssessmentDraftFromSnapshot(priorityAssessment));
+    setEditFinalDecision(priorityAssessment?.final_decision ?? '');
+    setEditFinalDecisionNote(priorityAssessment?.final_decision_note ?? '');
+    setEditOverrideReason(priorityAssessment?.override_reason ?? '');
+    setEditPriorityNote(priorityAssessment?.priority_note ?? project.priority_note ?? '');
+    setEditProposedStartDate(priorityAssessment?.proposed_start_date ?? project.proposed_start_date ?? project.start_date ?? '');
+    setEditProposedEndDate(priorityAssessment?.proposed_end_date ?? project.proposed_end_date ?? project.end_date ?? '');
+    setEditTechnicalNotes(priorityAssessment?.technical_notes ?? '');
+    setIsEditing(true);
+  };
+
   const handleSaveDetails = () => {
     if (!editForm.title.trim() || !editForm.description.trim() || !editForm.unit.trim()) return;
+
+    if (includeAssessmentUpdate && isSuperAdmin) {
+      const startStr = editForm.start_date ? format(editForm.start_date, 'yyyy-MM-dd') : '';
+      const endStr = editForm.end_date ? format(editForm.end_date, 'yyyy-MM-dd') : '';
+      if (!startStr || !endStr || endStr < startStr) {
+        toast({
+          title: 'Tanggal proyek tidak valid',
+          description: 'Pastikan tanggal mulai dan selesai proyek terisi dengan benar.',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const assessmentErrors = getSopValidationErrors(assessmentDraft);
+      if (assessmentErrors.length > 0) {
+        toast({
+          title: 'Penilaian belum lengkap',
+          description: assessmentErrors[0],
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const calcResult = calculateSopAssessment(assessmentDraft);
+      const recommended = calcResult.recommendation
+        ? mapSopRecommendationToFinalDecision(calcResult.recommendation)
+        : null;
+      const effectiveDecision = editFinalDecision || recommended || '';
+
+      if (!effectiveDecision) {
+        toast({
+          title: 'Keputusan final belum dipilih',
+          description: 'Pilih keputusan final Steering Committee terlebih dahulu.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      if ((effectiveDecision === 'approved' || effectiveDecision === 'conditional') && !editForm.pic) {
+        toast({
+          title: 'PIC belum dipilih',
+          description: 'Pilih PIC proyek untuk keputusan Disetujui / Disetujui Bersyarat.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      if (!editFinalDecisionNote.trim()) {
+        toast({
+          title: 'Catatan keputusan wajib diisi',
+          description: 'Isi catatan keputusan final Steering Committee sebelum menyimpan.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      const overridesRec = Boolean(recommended && effectiveDecision !== recommended);
+      if (overridesRec && !editOverrideReason.trim()) {
+        toast({
+          title: 'Alasan override wajib diisi',
+          description: 'Keputusan berbeda dari rekomendasi kalkulator, harap isi alasan override.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      if (
+        effectiveDecision === 'deferred' &&
+        (!editPriorityNote.trim() || !editProposedStartDate || !editProposedEndDate || editProposedEndDate < editProposedStartDate)
+      ) {
+        toast({
+          title: 'Jadwal/konteks penundaan belum lengkap',
+          description: 'Untuk keputusan Ditunda, lengkapi tanggal usulan dan konteks untuk pengaju.',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const submission = toSopAssessmentSubmission(assessmentDraft, {
+        priority_note: editPriorityNote.trim(),
+        proposed_start_date: effectiveDecision === 'deferred' ? editProposedStartDate : null,
+        proposed_end_date: effectiveDecision === 'deferred' ? editProposedEndDate : null,
+        final_decision: effectiveDecision,
+        final_decision_note: editFinalDecisionNote.trim(),
+        override_reason: overridesRec ? editOverrideReason.trim() : null,
+      });
+
+      if (!submission) return;
+
+      showConfirmation(
+        'Simpan Perubahan & Revisi Penilaian',
+        'Perubahan detail proyek dan revisi penilaian prioritas akan disimpan sebagai snapshot baru. Lanjutkan?',
+        async () => {
+          const res = await recordPriorityAssessment(project.id, {
+            assessment: submission,
+            editedData: {
+              title: editForm.title.trim(),
+              description: editForm.description.trim(),
+              unit: editForm.unit.trim(),
+              start_date: startStr,
+              end_date: endStr,
+              pic: editForm.pic,
+            },
+            technicalNotes: editTechnicalNotes,
+          });
+          setConfirmDialog(prev => ({ ...prev, open: false }));
+          if (res.success) {
+            toast({
+              title: 'Berhasil Disimpan',
+              description: 'Detail proyek dan revisi penilaian prioritas telah diperbarui.',
+            });
+            setIsEditing(false);
+          }
+        }
+      );
+      return;
+    }
 
     showConfirmation(
       'Simpan Perubahan',
@@ -598,6 +755,12 @@ export default function ProjectDetail() {
                           Aktif
                         </span>
                       </SelectItem>
+                      <SelectItem value="on_progress">
+                        <span className="flex items-center gap-2">
+                          <LoaderCircle className="w-4 h-4 text-primary" />
+                          On Progress
+                        </span>
+                      </SelectItem>
                       <SelectItem value="on_hold">
                         <span className="flex items-center gap-2">
                           <PauseCircle className="w-4 h-4 text-warning" />
@@ -656,7 +819,7 @@ export default function ProjectDetail() {
             )}
             {/* Admin Edit Button */}
             {canEdit && !isEditing && (
-              <Button variant="outline" size="sm" onClick={() => setIsEditing(true)} className="gap-2">
+              <Button variant="outline" size="sm" onClick={startEditing} className="gap-2">
                 <Edit2 className="w-4 h-4" /> Edit
               </Button>
             )}
@@ -801,7 +964,36 @@ export default function ProjectDetail() {
               </div>
             </CardHeader>
             <CardContent>
-              {priorityAssessment ? (
+              {isEditing && isSuperAdmin ? (
+                <ProjectAssessmentEditSection
+                  includeAssessmentUpdate={includeAssessmentUpdate}
+                  onIncludeAssessmentUpdateChange={setIncludeAssessmentUpdate}
+                  assessment={assessmentDraft}
+                  onAssessmentChange={(next) => {
+                    const prevRec = calculateSopAssessment(assessmentDraft).recommendation;
+                    const nextRec = calculateSopAssessment(next).recommendation;
+                    setAssessmentDraft(next);
+                    if (nextRec && nextRec !== prevRec) {
+                      setEditFinalDecision(mapSopRecommendationToFinalDecision(nextRec));
+                      setEditOverrideReason('');
+                    }
+                  }}
+                  finalDecision={editFinalDecision}
+                  onFinalDecisionChange={setEditFinalDecision}
+                  finalDecisionNote={editFinalDecisionNote}
+                  onFinalDecisionNoteChange={setEditFinalDecisionNote}
+                  overrideReason={editOverrideReason}
+                  onOverrideReasonChange={setEditOverrideReason}
+                  priorityNote={editPriorityNote}
+                  onPriorityNoteChange={setEditPriorityNote}
+                  proposedStartDate={editProposedStartDate}
+                  onProposedStartDateChange={setEditProposedStartDate}
+                  proposedEndDate={editProposedEndDate}
+                  onProposedEndDateChange={setEditProposedEndDate}
+                  technicalNotes={editTechnicalNotes}
+                  onTechnicalNotesChange={setEditTechnicalNotes}
+                />
+              ) : priorityAssessment ? (
                 <div className="space-y-4">
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="rounded-lg border p-3">
@@ -1172,7 +1364,13 @@ export default function ProjectDetail() {
 
         {/* Project Documents Section */}
         {(project.status === 'approved' || project.status === 'active') && (
-          <ProjectDocumentsSection projectId={project.id} canManage={isSuperAdmin || project.requester_id === user.id} />
+          <ProjectDocumentsSection
+            projectId={project.id}
+            canManage={isSuperAdmin || project.requester_id === user.id}
+            tasks={tasks}
+            onUpdateTask={isSuperAdmin ? updateTask : undefined}
+            onEditTask={isSuperAdmin ? setAttachmentEditTask : undefined}
+          />
         )}
 
         {/* Monev Summary Section - Only for approved projects */}
@@ -1202,6 +1400,17 @@ export default function ProjectDetail() {
           project={project}
           open={showEditRequestDialog}
           onClose={() => setShowEditRequestDialog(false)}
+        />
+      )}
+
+      {project && (
+        <AdminTaskEditDialog
+          open={!!attachmentEditTask}
+          onClose={() => setAttachmentEditTask(null)}
+          task={attachmentEditTask}
+          projectStartDate={project.start_date || ''}
+          projectEndDate={project.end_date || ''}
+          onSubmit={updateTask}
         />
       )}
 

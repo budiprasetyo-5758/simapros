@@ -67,6 +67,7 @@ export function useProjects() {
           project_obstacles?: ProjectObstacle[] | null;
           current_priority_assessment_id?: string | null;
           current_priority_assessment?: ProjectPriorityAssessment | ProjectPriorityAssessment[] | null;
+          kanban_order?: number | null;
         };
 
         return {
@@ -88,6 +89,7 @@ export function useProjects() {
           master_proyek: p.master_proyek || undefined,
           attachment_url: p.attachment_url || undefined,
           progress_status: (p.progress_status as ProjectProgressStatus) || 'in_progress',
+          kanban_order: row.kanban_order ?? null,
           urgency: row.urgency || undefined,
           impact: row.impact || undefined,
           urgency_claimed: row.urgency_claimed || null,
@@ -291,6 +293,7 @@ export function useProjects() {
       if (updates.status) dbUpdates.status = updates.status;
       if (updates.update_requested !== undefined) dbUpdates.update_requested = updates.update_requested;
       if (updates.progress_status) dbUpdates.progress_status = updates.progress_status;
+      if (typeof updates.kanban_order === 'number') dbUpdates.kanban_order = updates.kanban_order;
       if (updates.urgency !== undefined) dbUpdates.urgency = updates.urgency;
       if (updates.impact !== undefined) dbUpdates.impact = updates.impact;
       if (updates.urgency_claimed !== undefined) dbUpdates.urgency_claimed = updates.urgency_claimed;
@@ -427,7 +430,12 @@ export function useProjects() {
       await fetchProjects();
       return { success: true };
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Terjadi kesalahan saat menyimpan penilaian.';
+      const message =
+        error instanceof Error
+          ? error.message
+          : typeof error === 'object' && error !== null && 'message' in error && typeof (error as { message?: unknown }).message === 'string'
+            ? (error as { message: string }).message
+            : 'Terjadi kesalahan saat menyimpan penilaian.';
       if (import.meta.env.DEV) {
         console.error('Error recording priority assessment:', error);
       }
@@ -513,12 +521,42 @@ export function useProjects() {
     }
   };
 
+  // Urutan kartu papan ditulis langsung, bukan lewat approval: hanya tata letak.
+  const reorderProjects = async (ordered: Array<{ id: string; kanban_order: number }>) => {
+    // Optimistis dulu supaya kartu tidak melompat balik selagi menunggu jaringan.
+    setProjects((current) => current.map((project) => {
+      const next = ordered.find((item) => item.id === project.id);
+      return next ? { ...project, kanban_order: next.kanban_order } : project;
+    }));
+    try {
+      const results = await Promise.all(
+        ordered.map(({ id, kanban_order }) => supabase.from('projects').update({ kanban_order }).eq('id', id)),
+      );
+      const failure = results.find((result) => result.error);
+      if (failure) throw failure.error;
+      return { success: true };
+    } catch (error) {
+      if (import.meta.env.DEV) {
+        console.error('Error reordering projects:', error);
+      }
+      toast({
+        title: 'Gagal menyimpan urutan',
+        description: 'Urutan kartu tidak tersimpan.',
+        variant: 'destructive',
+      });
+      return { success: false };
+    } finally {
+      await fetchProjects();
+    }
+  };
+
   return {
     projects,
     loading,
     addProject,
     updateProjectStatus,
     updateProject,
+    reorderProjects,
     resubmitProject,
     respondToPriority,
     recordPriorityAssessment,
@@ -561,6 +599,8 @@ export function useGanttTasks(projectId: string) {
         kanban_order: (task as unknown as { kanban_order?: number }).kanban_order || 0,
         completed_at: (task as unknown as { completed_at?: string | null }).completed_at || null,
         progress_before_completion: (task as unknown as { progress_before_completion?: number | null }).progress_before_completion ?? null,
+        deliverable_result: task.deliverable_result || '',
+        problem: task.problem || '',
         created_at: (task as unknown as { created_at?: string }).created_at,
       }));
       setTasks(mappedTasks);

@@ -1,3 +1,4 @@
+import { TASK_BAR_TOKENS } from '@/lib/timeline';
 import { STATUS_META } from './status';
 import type { TaskStatus } from '@/types/project';
 import { cn } from '@/lib/utils';
@@ -14,6 +15,10 @@ export function TimelineLegend() {
           {STATUS_META[status].label}
         </span>
       ))}
+      <span className="flex items-center gap-1.5">
+        <span className={cn('h-2 w-2 rounded-full', TASK_BAR_TOKENS.overdue.dot)} aria-hidden="true" />
+        Terlambat
+      </span>
       <span className="flex items-center gap-1.5">
         <span className="h-3 w-0.5 rounded bg-destructive" aria-hidden="true" />
         Hari ini

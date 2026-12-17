@@ -1,5 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
-import { closestCorners, DndContext, DragEndEvent, KeyboardSensor, PointerSensor, TouchSensor, pointerWithin, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  closestCorners,
+  DndContext,
+  DragEndEvent,
+  DragOverEvent,
+  DragOverlay,
+  DragStartEvent,
+  DropAnimation,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  CollisionDetection,
+  defaultDropAnimationSideEffects,
+  pointerWithin,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
 import { SortableContext, arrayMove, horizontalListSortingStrategy, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { format, parseISO } from 'date-fns';
@@ -29,21 +46,52 @@ const DEFAULT_COLUMNS: Column[] = [
   { id: 'pending', name: 'Pending', sort_order: 3, is_default: true, default_status: 'pending' },
 ];
 
-function KanbanCard({ task, parent, subtasks, overdue, canManage, onOpen, onOpenSubtasks }: {
-  task: GanttTask; parent?: GanttTask; subtasks: GanttTask[]; overdue: boolean; canManage: boolean; onOpen: () => void; onOpenSubtasks: () => void;
+const kanbanDropAnimation: DropAnimation = {
+  duration: 240,
+  easing: 'cubic-bezier(0.18, 0.67, 0.6, 1.22)',
+  sideEffects: defaultDropAnimationSideEffects({
+    styles: {
+      active: {
+        opacity: '0.35',
+      },
+    },
+  }),
+};
+
+const taskCollisionDetection: CollisionDetection = (args) => {
+  const pointerCollisions = pointerWithin(args);
+  if (pointerCollisions.length > 0) return pointerCollisions;
+  return closestCorners(args);
+};
+
+const CARD_STATUS_STYLE: Record<TaskStatus, string> = {
+  not_started: 'border-l-4 border-l-muted-foreground/40 bg-muted/25',
+  in_progress: 'border-l-4 border-l-primary bg-primary/5',
+  completed: 'border-l-4 border-l-emerald-600 bg-emerald-500/5',
+  pending: 'border-l-4 border-l-amber-500 bg-amber-500/5',
+};
+
+function KanbanCardBody({ task, parent, subtasks, overdue, onOpen, onOpenSubtasks }: {
+  task: GanttTask; parent?: GanttTask; subtasks: GanttTask[]; overdue: boolean; onOpen?: () => void; onOpenSubtasks?: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id, disabled: !canManage });
-  const statusStyle: Record<TaskStatus, string> = {
-    not_started: 'border-l-4 border-l-muted-foreground/40 bg-muted/25',
-    in_progress: 'border-l-4 border-l-primary bg-primary/5',
-    completed: 'border-l-4 border-l-emerald-600 bg-emerald-500/5',
-    pending: 'border-l-4 border-l-amber-500 bg-amber-500/5',
-  };
-  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition: transition || 'transform 180ms ease' }} className={`w-full rounded-md border border-border p-3 text-left shadow-sm transition-colors hover:bg-muted/50 ${statusStyle[task.status]} ${isDragging ? 'opacity-50' : ''}`}>
+  return (
     <div className="flex items-start gap-2">
-      {canManage && <button type="button" {...attributes} {...listeners} aria-label={`Pindahkan task ${task.name}`} className="mt-0.5 touch-none cursor-grab rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><GripVertical className="h-4 w-4" /></button>}
+      <GripVertical className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <button type="button" onClick={onOpen} className="block min-h-11 w-full break-words text-left font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{task.name}</button>
+        {onOpen ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen();
+            }}
+            className="block min-h-11 w-full break-words text-left font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {task.name}
+          </button>
+        ) : (
+          <p className="block min-h-11 w-full break-words text-left font-medium">{task.name}</p>
+        )}
         {parent && <span className="mt-1 block text-xs text-muted-foreground">Subtask dari: {parent.name}</span>}
         <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span>{task.pic || 'PIC belum ditentukan'}</span><span>{task.phase || 'Tanpa fase'}</span>
@@ -52,21 +100,67 @@ function KanbanCard({ task, parent, subtasks, overdue, canManage, onOpen, onOpen
           {subtasks.length > 0 && <span>{subtasks.filter(subtask => subtask.status === 'completed').length}/{subtasks.length} subtask selesai</span>}
           {overdue && <Badge variant="destructive">Terlambat</Badge>}
         </div>
-        {subtasks.length > 0 && <Button type="button" variant="outline" size="sm" className="mt-3 min-h-11" onClick={onOpenSubtasks} aria-label={`Buka checklist ${subtasks.length} subtask dari ${task.name}`}>Checklist subtask ({subtasks.length})</Button>}
+        {subtasks.length > 0 && onOpenSubtasks && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-3 min-h-11"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenSubtasks();
+            }}
+            aria-label={`Buka checklist ${subtasks.length} subtask dari ${task.name}`}
+          >
+            Checklist subtask ({subtasks.length})
+          </Button>
+        )}
       </div>
     </div>
-  </div>;
+  );
 }
 
-function KanbanDropZone({ columnId, children }: { columnId: string; children: React.ReactNode }) {
+function KanbanCard({ task, parent, subtasks, overdue, canManage, onOpen, onOpenSubtasks }: {
+  task: GanttTask; parent?: GanttTask; subtasks: GanttTask[]; overdue: boolean; canManage: boolean; onOpen: () => void; onOpenSubtasks: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id, disabled: !canManage });
+  const pointerStart = useRef<{ x: number; y: number } | null>(null);
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition: transition ?? 'transform 220ms cubic-bezier(0.2, 0, 0, 1)',
+      }}
+      {...(canManage ? attributes : {})}
+      {...(canManage ? listeners : {})}
+      onPointerDown={(event) => {
+        pointerStart.current = { x: event.clientX, y: event.clientY };
+        if (canManage) listeners?.onPointerDown?.(event);
+      }}
+      onClick={(event) => {
+        const start = pointerStart.current;
+        if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return;
+        onOpen();
+      }}
+      aria-label={canManage ? `Pindahkan atau buka task ${task.name}` : task.name}
+      className={`w-full rounded-md border border-border p-3 text-left shadow-sm transition-[box-shadow,border-color,background-color,opacity] duration-200 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${CARD_STATUS_STYLE[task.status]} ${canManage ? 'cursor-grab touch-none select-none active:cursor-grabbing' : ''} ${isDragging ? 'border-dashed border-primary/40 bg-muted/40 opacity-35 shadow-none' : ''}`}
+    >
+      <KanbanCardBody task={task} parent={parent} subtasks={subtasks} overdue={overdue} onOpen={onOpen} onOpenSubtasks={onOpenSubtasks} />
+    </div>
+  );
+}
+
+function KanbanDropZone({ columnId, isHighlighted, children }: { columnId: string; isHighlighted?: boolean; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id: `drop:${columnId}` });
-  // shortcut: tugas tetap dirender semua (bukan virtualisasi); kartu yang digeser keluar area scroll bisa terpotong, ganti ke DragOverlay bila dikeluhkan
-  return <div ref={setNodeRef} className={`max-h-[70vh] min-h-24 space-y-2 overflow-y-auto overscroll-contain rounded-sm ${isOver ? 'bg-primary/5' : ''}`}>{children}</div>;
+  return <div ref={setNodeRef} className={`flex-1 max-h-[70vh] min-h-24 space-y-2 overflow-y-auto overscroll-contain rounded-sm p-0.5 transition-colors duration-200 ${isOver || isHighlighted ? 'bg-primary/5 ring-2 ring-primary/20' : ''}`}>{children}</div>;
 }
 
 function SortableColumn({ column, count, canManage, pinned, onTogglePin, onEdit, onDelete, children }: { column: Column; count: number; canManage: boolean; pinned: boolean; onTogglePin: () => void; onEdit: () => void; onDelete: () => void; children: React.ReactNode }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: `column:${column.id}`, disabled: !canManage || pinned });
-  return <section ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className="w-[min(86vw,320px)] shrink-0 snap-start rounded-lg border bg-muted/30 p-3 sm:w-72" aria-label={`Kolom ${column.name}`}>
+  return <section ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className="flex w-[min(86vw,320px)] shrink-0 snap-start flex-col rounded-lg border bg-muted/30 p-3 sm:w-72" aria-label={`Kolom ${column.name}`}>
      <div className="mb-3 flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><button type="button" {...attributes} {...listeners} disabled={!canManage || pinned} aria-label={pinned ? `Kolom ${column.name} di-pin, tidak bisa digeser` : `Urutkan kolom ${column.name}`} className="touch-none cursor-grab rounded-sm p-1 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"><GripVertical className="h-4 w-4" /></button><h3 className="truncate font-semibold">{column.name}</h3><Badge variant="secondary">{count}</Badge></div>{canManage && <div className="flex items-center"><Button variant="ghost" size="icon" aria-label={pinned ? `Lepas pin kolom ${column.name}` : `Pin kolom ${column.name}`} aria-pressed={pinned} onClick={onTogglePin}>{pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}</Button>{!column.is_default && <><Button variant="ghost" size="icon" aria-label={`Ubah nama kolom ${column.name}`} onClick={onEdit}><Pencil className="h-4 w-4" /></Button><Button variant="ghost" size="icon" aria-label={`Hapus kolom ${column.name}`} onClick={onDelete}><Trash2 className="h-4 w-4 text-destructive" /></Button></>}</div>}</div>
     {children}
   </section>;
@@ -108,6 +202,8 @@ export function ProjectKanbanBoard({ project, tasks, loading, canManage, canEdit
   const [pageSizeByColumn, setPageSizeByColumn] = useState<Record<string, number>>({});
   const [pinnedColumnIds, setPinnedColumnIds] = useState<string[]>([]);
   const [optimisticTasks, setOptimisticTasks] = useState<GanttTask[] | null>(null);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [taskDragPreview, setTaskDragPreview] = useState<{ taskId: string; targetColumnId: string; overTaskId?: string } | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }), useSensor(KeyboardSensor));
 
   useEffect(() => {
@@ -172,17 +268,33 @@ export function ProjectKanbanBoard({ project, tasks, loading, canManage, canEdit
     return matchesQuery && matchesPic && matchesPhase && matchesDue;
   });
   const getColumnId = (task: GanttTask) => task.kanban_column_id || task.status;
+  const activeTask = activeTaskId ? boardTasks.find(task => task.id === activeTaskId) || null : null;
   const cardsFor = (columnId: string) => boardTasks.filter(task => getColumnId(task) === columnId).sort((a, b) => (a.kanban_order || 0) - (b.kanban_order || 0));
+  const previewedFilteredCardsFor = (columnId: string) => {
+    const base = filteredTasks.filter(task => getColumnId(task) === columnId).sort((a, b) => (a.kanban_order || 0) - (b.kanban_order || 0));
+    if (!taskDragPreview || !activeTask) return base;
+    const sourceColumnId = getColumnId(activeTask);
+    if (taskDragPreview.targetColumnId === sourceColumnId) return base;
+    if (columnId === sourceColumnId) return base.filter(task => task.id !== taskDragPreview.taskId);
+    if (columnId === taskDragPreview.targetColumnId) {
+      const insertAt = taskDragPreview.overTaskId ? base.findIndex(task => task.id === taskDragPreview.overTaskId) : -1;
+      if (insertAt < 0) return [...base, activeTask];
+      return [...base.slice(0, insertAt), activeTask, ...base.slice(insertAt)];
+    }
+    return base;
+  };
   const visibleCardsFor = (columnId: string) => {
-    const visible = filteredTasks.filter(task => getColumnId(task) === columnId).sort((a, b) => (a.kanban_order || 0) - (b.kanban_order || 0));
-    return visible.slice(0, pageSizeByColumn[columnId] || 16);
+    return previewedFilteredCardsFor(columnId).slice(0, pageSizeByColumn[columnId] || 16);
   };
 
   const persistOrder = async (nextTasks: GanttTask[], columnId: string, movedId: string | null) => {
+    const target = columns.find(column => column.id === columnId);
+    const targetColumnValue = target?.is_default ? null : columnId;
     for (let index = 0; index < nextTasks.length; index++) {
       const task = nextTasks[index];
-      const target = columns.find(column => column.id === columnId);
-      const updates: Partial<GanttTask> = { kanban_order: index, kanban_column_id: target?.is_default ? null : columnId };
+      const updates: Partial<GanttTask> = {};
+      if ((task.kanban_order ?? -1) !== index) updates.kanban_order = index;
+      if ((task.kanban_column_id ?? null) !== targetColumnValue) updates.kanban_column_id = targetColumnValue;
       if (task.id === movedId && target?.is_default && target.default_status) {
         if (task.status !== target.default_status) updates.status = target.default_status;
         if (target.default_status === 'completed' && task.status !== 'completed') {
@@ -203,20 +315,53 @@ export function ProjectKanbanBoard({ project, tasks, loading, canManage, canEdit
         updates.progress_before_completion = null;
         updates.completed_at = null;
       }
+      if (Object.keys(updates).length === 0) continue;
       const result = await onUpdateTask(task.id, updates, false);
       if (!result.success) return false;
     }
     return true;
   };
 
+  const resolveTaskTargetColumn = (overId: string, fallback: GanttTask) => {
+    if (overId.startsWith('drop:')) return overId.slice(5);
+    if (overId.startsWith('column:')) return overId.slice(7);
+    if (columns.some(column => column.id === overId)) return overId;
+    return getColumnId(boardTasks.find(task => task.id === overId) || fallback);
+  };
+
+  const handleDragStart = ({ active }: DragStartEvent) => {
+    const id = String(active.id);
+    if (!id.startsWith('column:')) setActiveTaskId(id);
+  };
+
+  const handleDragOver = ({ active, over }: DragOverEvent) => {
+    const sourceId = String(active.id);
+    if (sourceId.startsWith('column:')) return;
+    if (!over) {
+      setTaskDragPreview(null);
+      return;
+    }
+    const source = boardTasks.find(task => task.id === sourceId);
+    if (!source) return;
+    const overId = String(over.id);
+    const targetColumnId = resolveTaskTargetColumn(overId, source);
+    const overTaskId = overId.startsWith('drop:') || overId.startsWith('column:') || overId === sourceId ? undefined : overId;
+    setTaskDragPreview(prev => {
+      if (prev?.taskId === sourceId && prev.targetColumnId === targetColumnId && prev.overTaskId === overTaskId) return prev;
+      return { taskId: sourceId, targetColumnId, overTaskId };
+    });
+  };
+
   const handleDragEnd = async ({ active, over }: DragEndEvent) => {
+    setActiveTaskId(null);
+    setTaskDragPreview(null);
     if (!over) return;
     const sourceId = String(active.id);
     if (sourceId.startsWith('column:')) return handleColumnDrag({ active, over } as DragEndEvent);
     const source = tasks.find(task => task.id === sourceId);
     if (!source) return;
     const overId = String(over.id);
-    const targetColumnId = overId.startsWith('drop:') ? overId.slice(5) : overId.startsWith('column:') ? overId.slice(7) : columns.some(column => column.id === overId) ? overId : getColumnId(tasks.find(task => task.id === overId) || source);
+    const targetColumnId = resolveTaskTargetColumn(overId, source);
     const sourceColumnId = getColumnId(source);
     const sourceList = cardsFor(sourceColumnId);
     const targetList = sourceColumnId === targetColumnId ? sourceList : cardsFor(targetColumnId);
@@ -372,14 +517,32 @@ export function ProjectKanbanBoard({ project, tasks, loading, canManage, canEdit
       <Button variant={completedView ? 'default' : 'outline'} onClick={() => setCompletedView(value => !value)}>Task Completed</Button>
       {(canManage || executorCanEditDetails) && <Button variant="outline" onClick={() => setNewColumn(true)}>Tambah Kolom</Button>}
     </div>
-    {loading || columnsLoading || columnsProjectId !== project.id ? <p className="py-10 text-center text-sm text-muted-foreground" role="status">Memuat Kanban...</p> : columnsError || tasksError ? <div role="alert" className="py-10 text-center"><p>Data Kanban gagal dimuat atau dipulihkan.</p><p className="text-sm text-muted-foreground">Periksa koneksi dan muat ulang halaman sebelum melanjutkan.</p></div> : completedView ? <div className="space-y-2">{displayTasks?.length ? displayTasks.map(task => <Card key={task.id}><CardContent className="flex flex-wrap justify-between gap-2 p-3"><span>{task.name}{task.parent_task_id && <span className="text-muted-foreground"> · Subtask dari {parents.get(task.parent_task_id)?.name}</span>}</span><span className="text-sm text-muted-foreground">{task.pic || 'PIC belum ditentukan'} · Selesai {(task.completed_at && format(parseISO(task.completed_at), 'd MMM yyyy', { locale: localeId })) || 'tanggal belum tercatat'}</span></CardContent></Card>) : <p className="text-center text-muted-foreground">Belum ada task selesai.</p>}</div> : !boardTasks.length ? <div className="py-10 text-center text-muted-foreground">Belum ada task pada proyek ini.</div> : <DndContext sensors={sensors} collisionDetection={args => String(args.active.id).startsWith('column:') ? closestCorners(args) : pointerWithin(args)} onDragEnd={handleDragEnd}>
+    {loading || columnsLoading || columnsProjectId !== project.id ? <p className="py-10 text-center text-sm text-muted-foreground" role="status">Memuat Kanban...</p> : columnsError || tasksError ? <div role="alert" className="py-10 text-center"><p>Data Kanban gagal dimuat atau dipulihkan.</p><p className="text-sm text-muted-foreground">Periksa koneksi dan muat ulang halaman sebelum melanjutkan.</p></div> : completedView ? <div className="space-y-2">{displayTasks?.length ? displayTasks.map(task => <Card key={task.id}><CardContent className="flex flex-wrap justify-between gap-2 p-3"><span>{task.name}{task.parent_task_id && <span className="text-muted-foreground"> · Subtask dari {parents.get(task.parent_task_id)?.name}</span>}</span><span className="text-sm text-muted-foreground">{task.pic || 'PIC belum ditentukan'} · Selesai {(task.completed_at && format(parseISO(task.completed_at), 'd MMM yyyy', { locale: localeId })) || 'tanggal belum tercatat'}</span></CardContent></Card>) : <p className="text-center text-muted-foreground">Belum ada task selesai.</p>}</div> : !boardTasks.length ? <div className="py-10 text-center text-muted-foreground">Belum ada task pada proyek ini.</div> : <DndContext sensors={sensors} collisionDetection={args => String(args.active.id).startsWith('column:') ? closestCorners(args) : taskCollisionDetection(args)} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragCancel={() => { setActiveTaskId(null); setTaskDragPreview(null); }} onDragEnd={handleDragEnd}>
           <SortableContext items={columnDragOrder.filter(id => !pinnedColumnIds.includes(id)).map(id => `column:${id}`)} strategy={horizontalListSortingStrategy}><div className="flex snap-x gap-3 overflow-x-auto pb-3">
-          {columnOrder.map(column => <SortableColumn key={column.id} column={column} count={filteredTasks.filter(task => getColumnId(task) === column.id).length} canManage={canManage || executorCanEditDetails} pinned={pinnedColumnIds.includes(column.id)} onTogglePin={() => togglePin(column.id)} onEdit={() => { setColumnName(column.name); setNewColumn(true); setDeleteColumn(column); }} onDelete={() => setDeleteColumn(column)}>
-            <SortableContext items={visibleCardsFor(column.id).map(task => task.id)} strategy={verticalListSortingStrategy}><KanbanDropZone columnId={column.id}>{visibleCardsFor(column.id).map(task => <KanbanCard key={task.id} task={task} parent={task.parent_task_id ? parents.get(task.parent_task_id) : undefined} subtasks={boardTasks.filter(child => child.parent_task_id === task.id)} overdue={!!task.end_date && task.end_date < today && task.status !== 'completed'} canManage={canManage} onOpen={() => canEditDetails ? setEditing(task) : setSelected(task)} onOpenSubtasks={() => setSelected(task)} />)}</KanbanDropZone></SortableContext>
-          {visibleCardsFor(column.id).length < filteredTasks.filter(task => getColumnId(task) === column.id).length && <Button variant="ghost" className="mt-2 w-full" onClick={() => setPageSizeByColumn(current => ({ ...current, [column.id]: (current[column.id] || 16) + 16 }))}>Muat 16 task lagi</Button>}
-           {(canManage || executorCanEditDetails) && <Button variant="ghost" className="mt-2 w-full justify-start" onClick={() => setAddingTo(column)}><Plus className="mr-2 h-4 w-4" />Tambah task</Button>}
-        </SortableColumn>)}
+          {columnOrder.map(column => {
+            const previewedCount = previewedFilteredCardsFor(column.id).length;
+            const visibleCards = visibleCardsFor(column.id);
+            return (
+              <SortableColumn key={column.id} column={column} count={previewedCount} canManage={canManage || executorCanEditDetails} pinned={pinnedColumnIds.includes(column.id)} onTogglePin={() => togglePin(column.id)} onEdit={() => { setColumnName(column.name); setNewColumn(true); setDeleteColumn(column); }} onDelete={() => setDeleteColumn(column)}>
+                <SortableContext items={visibleCards.map(task => task.id)} strategy={verticalListSortingStrategy}><KanbanDropZone columnId={column.id} isHighlighted={taskDragPreview?.targetColumnId === column.id}>{visibleCards.map(task => <KanbanCard key={task.id} task={task} parent={task.parent_task_id ? parents.get(task.parent_task_id) : undefined} subtasks={boardTasks.filter(child => child.parent_task_id === task.id)} overdue={!!task.end_date && task.end_date < today && task.status !== 'completed'} canManage={canManage} onOpen={() => canEditDetails ? setEditing(task) : setSelected(task)} onOpenSubtasks={() => setSelected(task)} />)}</KanbanDropZone></SortableContext>
+                {visibleCards.length < previewedCount && <Button variant="ghost" className="mt-2 w-full" onClick={() => setPageSizeByColumn(current => ({ ...current, [column.id]: (current[column.id] || 16) + 16 }))}>Muat 16 task lagi</Button>}
+                {(canManage || executorCanEditDetails) && <Button variant="ghost" className="mt-2 w-full justify-start" onClick={() => setAddingTo(column)}><Plus className="mr-2 h-4 w-4" />Tambah task</Button>}
+              </SortableColumn>
+            );
+          })}
       </div></SortableContext>
+      <DragOverlay dropAnimation={kanbanDropAnimation}>
+        {activeTask && (
+          <div className={`w-[min(82vw,280px)] rotate-[2deg] scale-[1.03] cursor-grabbing rounded-md border border-primary/40 p-3 text-left shadow-2xl ring-1 ring-primary/20 transition-transform duration-150 ${CARD_STATUS_STYLE[activeTask.status]}`}>
+            <KanbanCardBody
+              task={activeTask}
+              parent={activeTask.parent_task_id ? parents.get(activeTask.parent_task_id) : undefined}
+              subtasks={boardTasks.filter(child => child.parent_task_id === activeTask.id)}
+              overdue={!!activeTask.end_date && activeTask.end_date < today && activeTask.status !== 'completed'}
+            />
+          </div>
+        )}
+      </DragOverlay>
     </DndContext>}
 
     <Dialog open={newColumn} onOpenChange={setNewColumn}><DialogContent><DialogHeader><DialogTitle>{deleteColumn ? 'Ubah nama kolom' : 'Tambah kolom Kanban'}</DialogTitle></DialogHeader><Label htmlFor="kanban-column-name">Nama kolom</Label><Input id="kanban-column-name" value={columnName} onChange={event => setColumnName(event.target.value)} /><DialogFooter><Button variant="outline" onClick={() => { setNewColumn(false); setDeleteColumn(null); }}>Batal</Button><Button disabled={!columnName.trim() || savingColumns} onClick={async () => { const next = deleteColumn ? columns.map(column => column.id === deleteColumn.id ? { ...column, name: columnName.trim() } : column) : [...columns, { id: crypto.randomUUID(), name: columnName.trim(), sort_order: columns.length, is_default: false, default_status: null }]; if (await saveColumns(next)) { setNewColumn(false); setDeleteColumn(null); setColumnName(''); } }}>Simpan</Button></DialogFooter></DialogContent></Dialog>

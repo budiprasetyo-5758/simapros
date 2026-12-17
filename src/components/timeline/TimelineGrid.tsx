@@ -3,7 +3,7 @@ import { format } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { parseLocalDate, type TimelinePhaseGroup, type TimelineScale, type TimelineTree } from '@/lib/timeline';
+import { getTaskBarToken, NEUTRAL_PHASE_TOKEN, parseLocalDate, type TimelinePhaseGroup, type TimelineScale, type TimelineTree } from '@/lib/timeline';
 import type { GanttTask } from '@/types/project';
 import { cn } from '@/lib/utils';
 import { TimelineRow, TIMELINE_LEFT_COLUMN } from './TimelineRow';
@@ -50,22 +50,12 @@ function deliverableLabel(task: GanttTask): string {
 }
 
 function detailLine(task: GanttTask) {
-  const rest = [
-    task.monev ? `Monev: ${task.monev}` : '',
-    task.problem ? `Kendala: ${task.problem}` : '',
-    deliverableLabel(task) ? `Deliverable: ${deliverableLabel(task)}` : '',
-  ].filter(Boolean);
-  if (!task.pic && !rest.length) return undefined;
+  if (!task.pic) return undefined;
   return (
-    <>
-      {task.pic && (
-        <>
-          <span><strong className="font-semibold text-foreground">PIC:</strong> <strong className="font-semibold text-foreground">{task.pic}</strong></span>
-          {rest.length > 0 && ' · '}
-        </>
-      )}
-      {rest.join(' · ')}
-    </>
+    <span>
+      <strong className="font-semibold text-foreground">PIC:</strong>{' '}
+      <strong className="font-semibold text-foreground">{task.pic}</strong>
+    </span>
   );
 }
 
@@ -186,7 +176,7 @@ export function TimelineGrid({
             >
               <span className="text-[11px] font-semibold text-foreground">Tugas / Fase</span>
               {showDetail && (
-                <span className="text-[10px] text-muted-foreground">PIC · Monev · Kendala</span>
+                <span className="text-[10px] text-muted-foreground">PIC</span>
               )}
             </div>
             <div className="relative" style={{ width: scale.width }}>
@@ -264,7 +254,7 @@ export function TimelineGrid({
                     startDate={group.startDate ?? undefined}
                     endDate={group.endDate ?? undefined}
                     scale={scale}
-                    color={group.color}
+                    color={NEUTRAL_PHASE_TOKEN}
                     todayOffset={todayOffset}
                     gridStyle={gridStyle}
                     collapsed={collapsed}
@@ -282,11 +272,10 @@ export function TimelineGrid({
                             label={task.name}
                             wbs={task.wbs_number}
                             progress={task.progress}
-                            status={task.status}
                             startDate={task.start_date}
                             endDate={task.end_date}
                             scale={scale}
-                            color={group.color}
+                            color={getTaskBarToken(task)}
                             todayOffset={todayOffset}                            gridStyle={gridStyle}
                             collapsed={taskCollapsed}
                             hasSubtasks={subtasks.length > 0}
@@ -317,11 +306,10 @@ export function TimelineGrid({
                                 label={subtask.name}
                                 wbs={subtask.wbs_number}
                                 progress={subtask.progress}
-                                status={subtask.status}
                                 startDate={subtask.start_date}
                                 endDate={subtask.end_date}
                                 scale={scale}
-                                color={group.color}
+                                color={getTaskBarToken(subtask)}
                                 todayOffset={todayOffset}
                                 gridStyle={gridStyle}
                                 tooltip={taskTooltip(subtask)}
@@ -359,11 +347,10 @@ export function TimelineGrid({
                     label={task.name}
                     wbs={task.wbs_number}
                     progress={task.progress}
-                    status={task.status}
                     startDate={task.start_date}
                     endDate={task.end_date}
                     scale={scale}
-                    color={tree.phases[0]?.color}
+                    color={getTaskBarToken(task)}
                     todayOffset={todayOffset}
                     gridStyle={gridStyle}
                     collapsed={taskCollapsed}
@@ -395,10 +382,10 @@ export function TimelineGrid({
                         label={subtask.name}
                         wbs={subtask.wbs_number}
                         progress={subtask.progress}
-                        status={subtask.status}
                         startDate={subtask.start_date}
                         endDate={subtask.end_date}
                         scale={scale}
+                        color={getTaskBarToken(subtask)}
                         todayOffset={todayOffset}
                         gridStyle={gridStyle}
                         tooltip={taskTooltip(subtask)}

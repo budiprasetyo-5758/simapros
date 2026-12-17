@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
+import type { ProjectProgressStatus } from '@/types/project';
 
 interface ProjectEditCounts {
   [projectId: string]: {
@@ -12,6 +13,7 @@ interface ProjectEditCounts {
 
 export function useEditRequestCounts() {
   const [counts, setCounts] = useState<ProjectEditCounts>({});
+  const [pendingStatusByProject, setPendingStatusByProject] = useState<Record<string, ProjectProgressStatus>>({});
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
 
@@ -25,7 +27,7 @@ export function useEditRequestCounts() {
       // Fetch pending project edit requests
       const { data: projectRequests, error: projectError } = await supabase
         .from('project_edit_requests')
-        .select('project_id')
+        .select('project_id, proposed_progress_status')
         .eq('status', 'pending');
 
       if (projectError) throw projectError;
@@ -40,6 +42,8 @@ export function useEditRequestCounts() {
 
       // Count by project_id
       const countMap: ProjectEditCounts = {};
+      // Usulan status yang menunggu approval, dipakai badge di kartu papan.
+      const statusMap: Record<string, ProjectProgressStatus> = {};
 
       (projectRequests || []).forEach((req) => {
         if (!countMap[req.project_id]) {
@@ -47,6 +51,9 @@ export function useEditRequestCounts() {
         }
         countMap[req.project_id].projectEditRequests += 1;
         countMap[req.project_id].total += 1;
+        if (req.proposed_progress_status) {
+          statusMap[req.project_id] = req.proposed_progress_status as ProjectProgressStatus;
+        }
       });
 
       (taskRequests || []).forEach((req) => {
@@ -58,6 +65,7 @@ export function useEditRequestCounts() {
       });
 
       setCounts(countMap);
+      setPendingStatusByProject(statusMap);
     } catch (error) {
       console.error('Error fetching edit request counts:', error);
     } finally {
@@ -79,6 +87,7 @@ export function useEditRequestCounts() {
 
   return {
     counts,
+    pendingStatusByProject,
     loading,
     getCount,
     getTotalPending,

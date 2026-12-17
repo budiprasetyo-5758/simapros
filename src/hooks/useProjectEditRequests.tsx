@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
 import { useToast } from './use-toast';
+import type { ProjectProgressStatus } from '@/types/project';
 
 export interface ProjectEditRequest {
   id: string;
@@ -12,6 +13,7 @@ export interface ProjectEditRequest {
   proposed_description: string | null;
   proposed_start_date: string | null;
   proposed_end_date: string | null;
+  proposed_progress_status: ProjectProgressStatus | null;
   admin_note: string | null;
   reviewed_by: string | null;
   reviewed_at: string | null;
@@ -61,6 +63,7 @@ export function useProjectEditRequests(projectId?: string) {
         proposed_description: r.proposed_description,
         proposed_start_date: r.proposed_start_date,
         proposed_end_date: r.proposed_end_date,
+        proposed_progress_status: r.proposed_progress_status ?? null,
         admin_note: r.admin_note,
         reviewed_by: r.reviewed_by,
         reviewed_at: r.reviewed_at,
@@ -89,6 +92,7 @@ export function useProjectEditRequests(projectId?: string) {
       proposed_description?: string;
       proposed_start_date?: string;
       proposed_end_date?: string;
+      proposed_progress_status?: ProjectProgressStatus;
     }
   ) => {
     if (!user) return { success: false };
@@ -101,13 +105,14 @@ export function useProjectEditRequests(projectId?: string) {
         proposed_description: changes.proposed_description || null,
         proposed_start_date: changes.proposed_start_date || null,
         proposed_end_date: changes.proposed_end_date || null,
+        proposed_progress_status: changes.proposed_progress_status || null,
       });
 
       if (error) throw error;
 
       toast({
         title: 'Permintaan Terkirim',
-        description: 'Permintaan perubahan Anda telah dikirim dan menunggu approval admin.',
+        description: 'Permintaan perubahan Anda telah dikirim dan menunggu approval Super Admin.',
       });
 
       await fetchEditRequests();
@@ -169,6 +174,9 @@ export function useProjectEditRequests(projectId?: string) {
         }
         if (request.proposed_end_date) {
           projectUpdates.end_date = request.proposed_end_date;
+        }
+        if (request.proposed_progress_status) {
+          projectUpdates.progress_status = request.proposed_progress_status;
         }
 
         if (Object.keys(projectUpdates).length > 0) {

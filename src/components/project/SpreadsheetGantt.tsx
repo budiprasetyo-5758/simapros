@@ -3,7 +3,6 @@ import { format } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
 import ExcelJS from 'exceljs';
 import {
-  Columns3,
   ExternalLink,
   FileSpreadsheet,
   Pencil,
@@ -65,7 +64,6 @@ export function SpreadsheetGantt({
 }: SpreadsheetGanttProps) {
   const [isEditMode, setIsEditMode] = useState(false);
   const [editedTasks, setEditedTasks] = useState<Record<string, Partial<GanttTask>>>({});
-  const [showDetail, setShowDetail] = useState(false);
 
   const [addPhaseDialogOpen, setAddPhaseDialogOpen] = useState(false);
   const [addTaskDialogOpen, setAddTaskDialogOpen] = useState(false);
@@ -341,16 +339,6 @@ export function SpreadsheetGantt({
             <FileSpreadsheet className="h-3.5 w-3.5" />
             Export
           </Button>
-          <Button
-            variant={showDetail ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setShowDetail((value) => !value)}
-            className="h-7 gap-1.5"
-            aria-pressed={showDetail}
-          >
-            <Columns3 className="h-3.5 w-3.5" />
-            Detail
-          </Button>
           {!isFullscreen && (
             <Button
               variant="outline"
@@ -372,7 +360,7 @@ export function SpreadsheetGantt({
         canEdit={canEdit}
         canRequestEdit={canRequestEdit}
         editMode={isEditMode}
-        showDetail={showDetail}
+        showDetail
         editedTasks={editedTasks}
         isFullscreen={isFullscreen}
         onFieldChange={handleFieldChange}

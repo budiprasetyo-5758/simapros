@@ -23,6 +23,7 @@ import { EFFORT_HIGH_THRESHOLD } from '@/lib/priorityMatrix';
 import type { EffortScore, Quadrant } from '@/lib/priorityMatrix';
 import { PRIORITY_GATE_KEYS } from '@/types/priorityAssessment';
 import type { PriorityFinalDecision, PriorityGateKey } from '@/types/priorityAssessment';
+import type { ProjectPriorityAssessment } from '@/types/project';
 import {
   SOP_CRITERION_KEYS,
   SOP_FINANCIAL_CRITERION,
@@ -35,9 +36,12 @@ import type {
   SopAssessmentSubmission,
   SopCriterionKey,
   SopEligibilityStatus,
+  SopEvidence,
   SopFinancialGateStatus,
   SopMandatoryAnswers,
+  SopMandatoryDraft,
   SopMandatoryKey,
+  SopNarratives,
   SopRecommendation,
   SopScore,
   SopScoreDraft,
@@ -308,6 +312,63 @@ export function createEmptySopAssessmentDraft(): SopAssessmentDraft {
     gates: {},
     eligibilityNotes: '',
     probing: { date: '', participants: '', notes: '' },
+  };
+}
+
+export function createSopAssessmentDraftFromSnapshot(
+  assessment: ProjectPriorityAssessment | null | undefined,
+): SopAssessmentDraft {
+  const empty = createEmptySopAssessmentDraft();
+  if (!assessment) return empty;
+
+  const isSop2026 = assessment.method_version === SOP_METHOD_VERSION;
+  const mandatory = SOP_MANDATORY_KEYS.reduce((acc, key) => {
+    const saved = isSop2026 ? assessment.mandatory_answers?.[key] : undefined;
+    acc[key] = {
+      answer: typeof saved?.answer === 'boolean' ? saved.answer : undefined,
+      basis: saved?.basis ?? '',
+    };
+    return acc;
+  }, {} as SopMandatoryDraft);
+
+  const scores: SopScoreDraft = {};
+  if (isSop2026 && !assessment.is_mandatory && assessment.scores) {
+    for (const key of SOP_CRITERION_KEYS) {
+      const value = assessment.scores[key];
+      if (typeof value === 'number' && Number.isInteger(value) && value >= SOP_SCALE_MIN && value <= SOP_SCALE_MAX) {
+        scores[key] = value as SopScore;
+      }
+    }
+  }
+
+  const justifications: SopNarratives = {};
+  const evidence: SopEvidence = {};
+  for (const key of [...SOP_CRITERION_KEYS, 'effort'] as const) {
+    if (assessment.justifications?.[key]) justifications[key] = assessment.justifications[key];
+    if (assessment.evidence?.[key]) evidence[key] = assessment.evidence[key];
+  }
+
+  const effort =
+    typeof assessment.effort === 'number' &&
+    Number.isInteger(assessment.effort) &&
+    assessment.effort >= 1 &&
+    assessment.effort <= 5
+      ? (assessment.effort as EffortScore)
+      : undefined;
+
+  return {
+    mandatory,
+    scores,
+    justifications,
+    evidence,
+    effort,
+    gates: { ...(assessment.gates ?? {}) },
+    eligibilityNotes: assessment.eligibility_notes ?? '',
+    probing: {
+      date: assessment.probing_session?.date ?? '',
+      participants: assessment.probing_session?.participants ?? '',
+      notes: assessment.probing_session?.notes ?? '',
+    },
   };
 }
 

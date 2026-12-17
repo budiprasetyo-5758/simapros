@@ -180,6 +180,20 @@ test('computeProjectSummary handles an empty project', () => {
   assert.equal(summary.startDate, null);
 });
 
+test('getTaskBarToken follows status, not phase, and overdue only for unfinished tasks', () => {
+  const today = new Date(2026, 0, 15);
+  const tone = (overrides) => timeline.getTaskBarToken(task(overrides), today);
+
+  assert.equal(tone({ status: 'completed', end_date: '2026-01-01' }), timeline.TASK_BAR_TOKENS.completed);
+  assert.equal(tone({ status: 'in_progress', end_date: '2026-01-20' }), timeline.TASK_BAR_TOKENS.in_progress);
+  assert.equal(tone({ status: 'pending', end_date: '2026-01-20' }), timeline.TASK_BAR_TOKENS.pending);
+  assert.equal(tone({ status: 'not_started', end_date: '2026-01-20' }), timeline.TASK_BAR_TOKENS.not_started);
+  assert.equal(tone({ status: 'not_started', end_date: '2026-01-01' }), timeline.TASK_BAR_TOKENS.overdue);
+  assert.equal(tone({ status: 'pending', end_date: '2026-01-01' }), timeline.TASK_BAR_TOKENS.pending);
+  assert.equal(tone({ status: 'in_progress', end_date: '2026-01-15' }), timeline.TASK_BAR_TOKENS.in_progress);
+  assert.equal(timeline.getTaskBarToken(task({ phase: 'execution' }), today), timeline.TASK_BAR_TOKENS.not_started);
+});
+
 test('buildWbsTree sorts naturally, nests subtasks and summarises phases', () => {
   const tree = timeline.buildWbsTree([
     task({ id: 'b', wbs_number: '2', phase: 'execution', created_at: '2026-01-02', start_date: '2026-02-01', end_date: '2026-02-05' }),

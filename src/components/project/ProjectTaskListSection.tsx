@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { format, parseISO } from 'date-fns';
-import { id as localeId } from 'date-fns/locale';
 import { ChevronDown, ChevronRight, CornerDownRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -289,9 +287,9 @@ export function ProjectTaskListSection({ tasks, loading, project, isSuperAdmin, 
                         <div className="min-w-0">
                           <p className="font-medium">{task.wbs_number && <span className="mr-2 text-muted-foreground">{task.wbs_number}</span>}{task.name}</p>
                           <p className="mt-1 text-sm text-muted-foreground">
-                            <span><strong className="font-semibold text-foreground">PIC:</strong> <strong className="font-semibold text-foreground">{task.pic || 'belum ditentukan'}</strong></span> · {task.start_date ? format(parseISO(task.start_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'} – {task.end_date ? format(parseISO(task.end_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'}
+                            <span><strong className="font-semibold text-foreground">PIC:</strong> <strong className="font-semibold text-foreground">{task.pic || 'belum ditentukan'}</strong></span>
                           </p>
-                          {task.description && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{task.description}</p>}
+                          {task.monev && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{task.monev}</p>}
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 md:justify-end">
@@ -314,7 +312,7 @@ export function ProjectTaskListSection({ tasks, loading, project, isSuperAdmin, 
                       <div className="ml-5 mt-3 space-y-2 border-l pl-3">
                         {subtasks.map(subtask => (
                           <div key={subtask.id} className="grid grid-cols-1 gap-2 rounded border bg-muted/30 p-2.5 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
-                            <div className="flex min-w-0 items-start gap-2"><CornerDownRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><div className="min-w-0"><p className="font-medium">{subtask.wbs_number && <span className="mr-2 text-muted-foreground">{subtask.wbs_number}</span>}{subtask.name}</p><p className="text-sm text-muted-foreground"><span><strong className="font-semibold text-foreground">PIC:</strong> <strong className="font-semibold text-foreground">{subtask.pic || 'belum ditentukan'}</strong></span> · {subtask.start_date ? format(parseISO(subtask.start_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'} – {subtask.end_date ? format(parseISO(subtask.end_date), 'd MMM yyyy', { locale: localeId }) : 'Tanggal belum ditentukan'}</p></div></div>
+                            <div className="flex min-w-0 items-start gap-2"><CornerDownRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><div className="min-w-0"><p className="font-medium">{subtask.wbs_number && <span className="mr-2 text-muted-foreground">{subtask.wbs_number}</span>}{subtask.name}</p><p className="text-sm text-muted-foreground"><span><strong className="font-semibold text-foreground">PIC:</strong> <strong className="font-semibold text-foreground">{subtask.pic || 'belum ditentukan'}</strong></span></p></div></div>
                             <div className="flex flex-wrap items-center gap-2 md:justify-end">{isSuperAdmin ? <Select value={displayedStatus(subtask)} onValueChange={value => updateStatus(subtask, value as TaskStatus)}><SelectTrigger className="h-8 w-36" aria-label={`Status ${subtask.name}`}><SelectValue /></SelectTrigger><SelectContent>{Object.entries(statusLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select> : <Badge variant="outline">{statusLabels[displayedStatus(subtask)]}</Badge>}{isSuperAdmin ? <ProgressControl task={subtask} progress={displayedProgress(subtask)} onSave={updateProgress} /> : <Badge variant="secondary">{displayedProgress(subtask)}%</Badge>}{taskActions(subtask)}</div>
                           </div>
                         ))}

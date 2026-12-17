@@ -20,6 +20,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { useProjectEditRequests, ProjectEditRequest } from '@/hooks/useProjectEditRequests';
 import { useTaskEditRequests, TaskEditRequest } from '@/hooks/useTaskEditRequests';
+import { PROGRESS_STATUS_META } from '@/lib/projectStatus';
 import { SimpleLayout } from '@/components/layout/SimpleLayout';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
@@ -149,6 +150,9 @@ export default function EditRequestsQueue() {
     }
     if (request.proposed_end_date) {
       changes.push({ label: 'Tanggal Selesai', proposed: format(parseISO(request.proposed_end_date), 'd MMMM yyyy', { locale: localeId }) });
+    }
+    if (request.proposed_progress_status) {
+      changes.push({ label: 'Status Proyek', proposed: PROGRESS_STATUS_META[request.proposed_progress_status].label });
     }
 
     return changes;

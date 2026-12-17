@@ -8,7 +8,7 @@ import type { PriorityFinalDecision, PriorityQuadrant, PriorityRecommendation } 
 import { finalDecisionConfig, recommendationConfig } from '@/lib/priorityScoring';
 import { quadrantConfig } from '@/lib/priorityMatrix';
 import { buildPriorityAssessmentView } from '@/lib/priorityAssessmentView';
-import { Calendar, Building2, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, User, CalendarPlus, AlertTriangle, Clock } from 'lucide-react';
+import { Calendar, Building2, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, LoaderCircle, User, CalendarPlus, AlertTriangle, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface ProjectCardProps {
@@ -38,8 +38,9 @@ type CurrentPriorityAssessmentSnapshot = NonNullable<Project['current_priority_a
 
 const progressStatusConfig: Record<ProjectProgressStatus, { label: string; className: string; icon: typeof PlayCircle }> = {
   'in_progress': { label: 'Aktif', className: 'bg-success/10 text-success border-success/20', icon: PlayCircle },
+  'on_progress': { label: 'On Progress', className: 'bg-primary/10 text-primary border-primary/20', icon: LoaderCircle },
   'on_hold': { label: 'Pending', className: 'bg-warning/10 text-warning border-warning/20', icon: PauseCircle },
-  'completed': { label: 'Selesai', className: 'bg-primary/10 text-primary border-primary/20', icon: CheckCircle2 },
+  'completed': { label: 'Selesai', className: 'bg-muted text-muted-foreground border-border', icon: CheckCircle2 },
 };
 
 const finalDecisionClassName: Record<PriorityFinalDecision, string> = {

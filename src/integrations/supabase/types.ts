@@ -969,6 +969,7 @@ export type Database = {
           project_id: string
           proposed_description: string | null
           proposed_end_date: string | null
+          proposed_progress_status: string | null
           proposed_start_date: string | null
           proposed_title: string | null
           requester_id: string
@@ -984,6 +985,7 @@ export type Database = {
           project_id: string
           proposed_description?: string | null
           proposed_end_date?: string | null
+          proposed_progress_status?: string | null
           proposed_start_date?: string | null
           proposed_title?: string | null
           requester_id: string
@@ -999,6 +1001,7 @@ export type Database = {
           project_id?: string
           proposed_description?: string | null
           proposed_end_date?: string | null
+          proposed_progress_status?: string | null
           proposed_start_date?: string | null
           proposed_title?: string | null
           requester_id?: string
@@ -1170,6 +1173,7 @@ export type Database = {
           id: string
           impact: string | null
           is_priority: boolean | null
+          kanban_order: number | null
           master_proyek_id: string | null
           monev_summary: string | null
           pending_reminder_days: number
@@ -1210,6 +1214,7 @@ export type Database = {
           id?: string
           impact?: string | null
           is_priority?: boolean | null
+          kanban_order?: number | null
           master_proyek_id?: string | null
           monev_summary?: string | null
           pending_reminder_days?: number
@@ -1250,6 +1255,7 @@ export type Database = {
           id?: string
           impact?: string | null
           is_priority?: boolean | null
+          kanban_order?: number | null
           master_proyek_id?: string | null
           monev_summary?: string | null
           pending_reminder_days?: number

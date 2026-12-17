@@ -425,9 +425,7 @@ BEGIN
       END IF;
 
       _score := (_scores ->> _criterion)::integer;
-      IF NULLIF(btrim(_justifications ->> _criterion), '') IS NULL THEN
-        RAISE EXCEPTION 'Konteks penilaian % wajib diisi', upper(_criterion);
-      END IF;
+      -- Konteks penilaian (_justifications) bersifat opsional di UI; tetap disimpan bila diisi.
       -- Skor 7 ke atas = Green/Gold Zone pada rubrik SOP. Setara aturan lama
       -- "bukti wajib untuk 4-5 dari 5".
       IF _score >= 7 AND NULLIF(btrim(_evidence ->> _criterion), '') IS NULL THEN
@@ -438,9 +436,7 @@ BEGIN
     IF _effort IS NULL OR _effort NOT BETWEEN 1 AND 5 THEN
       RAISE EXCEPTION 'Effort wajib berupa integer 1-5';
     END IF;
-    IF NULLIF(btrim(_justifications ->> 'effort'), '') IS NULL THEN
-      RAISE EXCEPTION 'Dasar penilaian Effort wajib diisi';
-    END IF;
+    -- Dasar penilaian Effort (_justifications ->> 'effort') bersifat opsional di UI.
     IF _effort >= 4 AND NULLIF(btrim(_evidence ->> 'effort'), '') IS NULL THEN
       RAISE EXCEPTION 'Bukti/dependensi Effort wajib diisi untuk skor 4-5';
     END IF;

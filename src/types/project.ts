@@ -14,7 +14,7 @@ export type ProjectStatus = 'pending' | 'approved' | 'rejected' | 'revision' | '
 export type ProjectPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type ProjectStage = 'planning' | 'execution' | 'evaluation' | 'followup';
 export type ProjectImpact = 'low' | 'medium' | 'high' | 'critical';
-export type ProjectProgressStatus = 'in_progress' | 'on_hold' | 'completed';
+export type ProjectProgressStatus = 'in_progress' | 'on_progress' | 'on_hold' | 'completed';
 export type AppRole = 'super_admin' | 'admin' | 'project_executor' | 'user';
 
 export type TaskStatus = 'not_started' | 'in_progress' | 'completed' | 'pending';
@@ -163,6 +163,8 @@ export interface Project {
   master_proyek?: MasterProyek;
   attachment_url?: string | null;
   progress_status?: ProjectProgressStatus;
+  // Urutan manual kartu di Papan Proyek; kosong = ikut urutan sortir bawaan.
+  kanban_order?: number | null;
    monev_summary?: string | null;
   pic?: string | null;
   project_obstacles?: ProjectObstacle[];

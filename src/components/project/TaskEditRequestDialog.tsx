@@ -7,8 +7,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { GanttTask, TaskStatus } from '@/types/project';
 import { Loader2 } from 'lucide-react';
-import { parseAttachmentUrls, serializeAttachmentUrls, attachmentFileName } from '@/lib/attachmentFiles';
+import { parseAttachmentUrls, serializeAttachmentUrls } from '@/lib/attachmentFiles';
 import { uploadAttachmentFiles } from '@/lib/attachmentUpload';
+import { TaskAttachmentList } from './TaskAttachmentList';
 
 interface TaskEditRequestDialogProps {
   open: boolean;
@@ -288,26 +289,15 @@ export function TaskEditRequestDialog({
 
           <div className="space-y-2">
             <Label htmlFor="deliverable_result">Deliverable Result (Attachment)</Label>
-            {parseAttachmentUrls(form.deliverable_result).map((url) => (
-              <div key={url} className="flex items-center gap-2">
-                <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline truncate flex-1">
-                  {attachmentFileName(url)}
-                </a>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive h-7 px-2"
-                  onClick={() => setForm(prev => ({
-                    ...prev,
-                    deliverable_result: serializeAttachmentUrls(
-                      parseAttachmentUrls(prev.deliverable_result).filter(item => item !== url),
-                    ),
-                  }))}
-                >
-                  Hapus
-                </Button>
-              </div>
-            ))}
+            <TaskAttachmentList
+              value={form.deliverable_result}
+              onRemove={(url) => setForm(prev => ({
+                ...prev,
+                deliverable_result: serializeAttachmentUrls(
+                  parseAttachmentUrls(prev.deliverable_result).filter(item => item !== url),
+                ),
+              }))}
+            />
             <Input
               id="deliverable_result"
               type="file"

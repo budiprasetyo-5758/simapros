@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useProjects } from "@/hooks/useProjects";
 import { useMasterProyek } from "@/hooks/useMasterProyek";
 import { useEditRequestCounts } from "@/hooks/useEditRequestCounts";
-import { FileText, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Share2, Link2, Copy, Check, X, Clock, Info } from "lucide-react";
+import { FileText, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Share2, Link2, Copy, Check, X, Clock, Info, LoaderCircle } from "lucide-react";
 import { ProjectActivityChart } from "@/components/dashboard/ProjectActivityChart";
 import { DashboardTodoList } from "@/components/dashboard/DashboardTodoList";
 import { DashboardDateFilter } from "@/components/dashboard/DashboardDateFilter";
@@ -16,6 +16,9 @@ import {
   matchesDashboardDateFilter,
   type DashboardDateFilterValue,
 } from "@/lib/dashboardDateFilter";
+import { ProjectStatusBoard } from "@/components/dashboard/ProjectStatusBoard";
+import { PROGRESS_STATUS_META, isKnownProgressStatus } from "@/lib/projectStatus";
+import { useProjectEditRequests } from "@/hooks/useProjectEditRequests";
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Card, CardContent } from "@/components/ui/card";
@@ -106,7 +109,7 @@ const assessmentLaneRank = (project: Project) => {
   return lane ? ranks[lane] : 4;
 };
 
-type DashboardSort = 'priority' | 'score_desc' | 'newest' | 'deadline';
+type DashboardSort = 'priority' | 'score_desc' | 'newest' | 'deadline' | 'manual';
 const PAGE_SIZE = 8;
 
 // Kelipatan 12 agar baris card genap: 3 card/baris (executor) dan 4 card/baris.
@@ -180,10 +183,11 @@ function PaginatedProjectGrid({
 export default function Index() {
   const navigate = useNavigate();
   const { user, loading: authLoading, isAdmin, isSuperAdmin, isProjectExecutor, profile } = useAuth();
-  const { projects, loading: projectsLoading, respondToPriority } = useProjects();
+  const { projects, loading: projectsLoading, respondToPriority, reorderProjects } = useProjects();
   const { masterProyek } = useMasterProyek();
   const { activePicOptions } = usePicOptions('project');
-  const { getCount } = useEditRequestCounts();
+  const { getCount, pendingStatusByProject, refetch: refetchEditRequestCounts } = useEditRequestCounts();
+  const { createEditRequest } = useProjectEditRequests();
   const [masterFilter, setMasterFilter] = useState<string>("all");
   const [picFilter, setPicFilter] = useState<string>("all");
   const [progressFilter, setProgressFilter] = useState<string>("all");
@@ -195,6 +199,7 @@ export default function Index() {
   const [dateFilter, setDateFilter] = useState<DashboardDateFilterValue>(createDefaultDashboardDateFilter);
   const [priorityDecisionProject, setPriorityDecisionProject] = useState<Project | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [requestingProjectId, setRequestingProjectId] = useState<string | null>(null);
   // Proyek eksekutor dibatasi ke yang di-assign atau yang ia buat sendiri.
   const [assignedProjectIds, setAssignedProjectIds] = useState<Set<string>>(new Set());
 
@@ -387,19 +392,6 @@ useEffect(() => {
     );
   }
 
-  // Progress status labels
-  const progressStatusLabels: Record<ProjectProgressStatus, string> = {
-    'in_progress': 'Aktif',
-    'on_hold': 'Pending',
-    'completed': 'Selesai',
-  };
-
-  const progressStatusColors: Record<ProjectProgressStatus, string> = {
-    'in_progress': 'text-success',
-    'on_hold': 'text-warning',
-    'completed': 'text-primary',
-  };
-
   const stats = {
     // Only count approved/active projects in total â€” pending, rejected, and revision are excluded
     total: dateFilteredProjects.filter((p) => p.status === "approved" || p.status === "active").length,
@@ -427,6 +419,7 @@ useEffect(() => {
   const approvedActiveUnfiltered = dateFilteredProjects.filter(p => p.status === 'approved' || p.status === 'active');
   const progressCounts = {
     in_progress: approvedActiveUnfiltered.filter(p => p.progress_status === 'in_progress').length,
+    on_progress: approvedActiveUnfiltered.filter(p => p.progress_status === 'on_progress').length,
     on_hold: approvedActiveUnfiltered.filter(p => p.progress_status === 'on_hold').length,
     completed: approvedActiveUnfiltered.filter(p => p.progress_status === 'completed').length,
   };
@@ -467,7 +460,7 @@ useEffect(() => {
       if (legacyPriorityDiff !== 0) return legacyPriorityDiff;
     }
 
-    const order: Record<ProjectProgressStatus, number> = { 'in_progress': 0, 'on_hold': 1, 'completed': 2 };
+    const order: Record<ProjectProgressStatus, number> = { 'in_progress': 0, 'on_progress': 1, 'on_hold': 2, 'completed': 3 };
     const aOrder = order[a.progress_status || 'in_progress'];
     const bOrder = order[b.progress_status || 'in_progress'];
     return aOrder - bOrder;
@@ -503,6 +496,11 @@ useEffect(() => {
     return a.end_date.localeCompare(b.end_date) || a.title.localeCompare(b.title);
   };
 
+  // Urutan kartu yang pernah di-drag; proyek tanpa kanban_order ikut prioritas.
+  const compareByManual = (a: Project, b: Project) =>
+    (a.kanban_order ?? Number.MAX_SAFE_INTEGER) - (b.kanban_order ?? Number.MAX_SAFE_INTEGER)
+    || compareByPriority(a, b);
+
   const sortedActiveProjects = [...activeProjects].sort((a, b) => {
     switch (sortBy) {
       case 'score_desc':
@@ -511,6 +509,8 @@ useEffect(() => {
         return compareByNewest(a, b);
       case 'deadline':
         return compareByDeadline(a, b);
+      case 'manual':
+        return compareByManual(a, b);
       default:
         return compareByPriority(a, b);
     }
@@ -577,14 +577,39 @@ useEffect(() => {
     });
   };
 
+  const handleRequestStatusChange = async (project: Project, next: ProjectProgressStatus) => {
+    // Status hanya boleh diajukan untuk proyek yang di-assign ke eksekutor ini.
+    if (!assignedProjectIds.has(project.id)) {
+      toast({
+        title: 'Tidak di-assign',
+        description: 'Anda hanya dapat mengubah status proyek yang di-assign ke Anda.',
+        variant: 'destructive',
+      });
+      return false;
+    }
+    if (pendingStatusByProject[project.id]) {
+      toast({
+        title: 'Sudah ada pengajuan',
+        description: 'Tunggu approval Super Admin sebelum mengajukan status lain.',
+      });
+      return false;
+    }
+
+    setRequestingProjectId(project.id);
+    const result = await createEditRequest(project.id, { proposed_progress_status: next });
+    setRequestingProjectId(null);
+    if (!result.success) return false;
+    await refetchEditRequestCounts();
+    return true;
+  };
+
+  const handleReorderProjects = async (ordered: Project[]) => {
+    setSortBy('manual');
+    await reorderProjects(ordered.map((project, index) => ({ id: project.id, kanban_order: index })));
+  };
+
   // Executor-specific view
   if (isProjectExecutor && !isSuperAdmin) {
-    // Papan kanban per status progres; urutan di dalam kolom mengikuti sortBy.
-    const executorBoardColumns: Array<{ key: ProjectProgressStatus; label: string; dotClassName: string }> = [
-      { key: 'in_progress', label: 'Aktif', dotClassName: 'bg-success' },
-      { key: 'on_hold', label: 'Pending', dotClassName: 'bg-warning' },
-      { key: 'completed', label: 'Selesai', dotClassName: 'bg-primary' },
-    ];
     // Dipakai filter alert task di bawah papan.
     const executorVisibleProjects = activeProjects;
 
@@ -622,6 +647,7 @@ useEffect(() => {
                     <SelectItem value="score_desc">Skor Tertinggi</SelectItem>
                     <SelectItem value="newest">Terbaru</SelectItem>
                     <SelectItem value="deadline">Deadline Terdekat</SelectItem>
+                    <SelectItem value="manual">Urutan manual</SelectItem>
                   </SelectContent>
                 </Select>
                 <SearchableSelect
@@ -639,45 +665,15 @@ useEffect(() => {
               </div>
             </div>
 
-            {/* shortcut: kartu tidak bisa di-drag antar kolom; status progres hanya berubah lewat alur approval. Tambahkan drag saat ada RPC transisi status yang aman dari dashboard. */}
-            <div className="grid grid-flow-col auto-cols-[minmax(272px,1fr)] gap-4 overflow-x-auto pb-2 lg:grid-flow-row lg:auto-cols-auto lg:grid-cols-3 lg:overflow-visible">
-              {executorBoardColumns.map((column) => {
-                const columnProjects = sortedActiveProjects.filter(
-                  (project) => (project.progress_status ?? 'in_progress') === column.key,
-                );
-                return (
-                  <section
-                    key={column.key}
-                    aria-label={`Proyek ${column.label}`}
-                    className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-muted/40 p-3"
-                  >
-                    <header className="flex items-center justify-between px-1">
-                      <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                        <span className={`h-2.5 w-2.5 rounded-full ${column.dotClassName}`} aria-hidden="true" />
-                        {column.label}
-                      </h3>
-                      <span className="text-xs font-medium text-muted-foreground">{columnProjects.length}</span>
-                    </header>
-                    <div className="space-y-3">
-                      {columnProjects.map((project) => (
-                        <ProjectCard
-                          key={project.id}
-                          project={project}
-                          showAdminNote={false}
-                          compact
-                          editRequestCount={getCount(project.id).total}
-                        />
-                      ))}
-                      {columnProjects.length === 0 && (
-                        <p className="rounded-xl border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
-                          Belum ada proyek
-                        </p>
-                      )}
-                    </div>
-                  </section>
-                );
-              })}
-            </div>
+            <ProjectStatusBoard
+              projects={sortedActiveProjects}
+              assignedProjectIds={assignedProjectIds}
+              pendingStatusByProject={pendingStatusByProject}
+              requestingProjectId={requestingProjectId}
+              onOpenProject={(project) => navigate(`/project/${project.id}`)}
+              onRequestStatusChange={handleRequestStatusChange}
+              onReorder={handleReorderProjects}
+            />
           </div>
 
           {/* Overdue Tasks Alert */}
@@ -851,7 +847,7 @@ useEffect(() => {
         </div>
 
         {/* Stats Cards - Total + Progress Status */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <Card
             className={`cursor-pointer transition-all ${progressFilter === "all" ? "ring-2 ring-primary" : ""}`}
             onClick={() => setProgressFilter("all")}
@@ -875,6 +871,20 @@ useEffect(() => {
                   {progressCounts.in_progress}
                 </div>
                 <div className="text-xs text-muted-foreground">Aktif</div>
+              </div>
+            </CardContent>
+          </Card>
+          <Card
+            className={`cursor-pointer transition-all ${progressFilter === "on_progress" ? "ring-2 ring-primary" : ""}`}
+            onClick={() => setProgressFilter("on_progress")}
+          >
+            <CardContent className="flex items-center gap-2 px-3 py-2.5">
+              <LoaderCircle className="w-6 h-6 shrink-0 text-primary" />
+              <div>
+                <div className="text-xl font-semibold leading-tight">
+                  {progressCounts.on_progress}
+                </div>
+                <div className="text-xs text-muted-foreground">On Progress</div>
               </div>
             </CardContent>
           </Card>
@@ -1000,7 +1010,9 @@ useEffect(() => {
             <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <h2 className="whitespace-nowrap text-lg font-semibold">
-                  Proyek Aktif ({activeProjects.length})
+                  {isKnownProgressStatus(progressFilter)
+                    ? `Proyek ${PROGRESS_STATUS_META[progressFilter].label}`
+                    : 'Semua Proyek'} ({activeProjects.length})
                 </h2>
                 {dateFilterLabel && (
                   <Badge variant="secondary" className="font-normal">

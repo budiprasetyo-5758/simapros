@@ -1,13 +1,9 @@
 import { memo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { format } from 'date-fns';
-import { id as localeId } from 'date-fns/locale';
-import { parseLocalDate, PHASE_COLOR_TOKENS, type PhaseColorToken, type TimelineScale } from '@/lib/timeline';
-import type { TaskStatus } from '@/types/project';
+import { PHASE_COLOR_TOKENS, type PhaseColorToken, type TimelineScale } from '@/lib/timeline';
 import { cn } from '@/lib/utils';
 import { TimelineBar } from './TimelineBar';
 import { TodayMarker } from './TodayMarker';
-import { STATUS_META } from './status';
 
 export const TIMELINE_LEFT_COLUMN = 'w-56 shrink-0 md:w-72 lg:w-80';
 
@@ -16,7 +12,6 @@ interface TimelineRowProps {
   label: string;
   wbs?: string;
   progress?: number;
-  status?: TaskStatus;
   startDate?: string;
   endDate?: string;
   scale: TimelineScale;
@@ -33,17 +28,11 @@ interface TimelineRowProps {
   onSelect?: () => void;
 }
 
-function formatShortDate(value?: string): string {
-  const date = parseLocalDate(value);
-  return date ? format(date, 'd MMM', { locale: localeId }) : '—';
-}
-
 export const TimelineRow = memo(function TimelineRow({
   kind,
   label,
   wbs,
   progress = 0,
-  status,
   startDate,
   endDate,
   scale,
@@ -62,7 +51,6 @@ export const TimelineRow = memo(function TimelineRow({
   const isPhase = kind === 'phase';
   const isSubtask = kind === 'subtask';
   const rowHeight = isPhase ? 'h-10' : 'h-11';
-  const statusMeta = status ? STATUS_META[status] : null;
   // Tooltip mengikuti kursor dan selalu muncul di sebelah kanan kursor.
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
 
@@ -137,14 +125,6 @@ export const TimelineRow = memo(function TimelineRow({
                   </span>
                 )}
                 <span className="truncate text-xs font-medium text-foreground">{label}</span>
-              </span>
-              <span className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
-                <span className="truncate">
-                  {formatShortDate(startDate)} – {formatShortDate(endDate)}
-                </span>
-                {statusMeta && (
-                  <span className="shrink-0">{statusMeta.label}</span>
-                )}
               </span>
               {detail && (
                 <span className="block truncate text-[10px] text-muted-foreground">{detail}</span>

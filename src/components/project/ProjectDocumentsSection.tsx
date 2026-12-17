@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,20 +8,49 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useProjectDocuments, DOCUMENT_CATEGORIES, type ProjectDocument } from '@/hooks/useProjectDocuments';
 import { useAuth } from '@/hooks/useAuth';
 import { AddDocumentDialog } from './AddDocumentDialog';
-import { FileText, Download, Trash2, Plus, Pencil, Eye } from 'lucide-react';
+import { TaskAttachmentList } from './TaskAttachmentList';
+import { parseAttachmentUrls, serializeAttachmentUrls } from '@/lib/attachmentFiles';
+import { useToast } from '@/hooks/use-toast';
+import type { GanttTask } from '@/types/project';
+import { FileText, Download, Trash2, Plus, Pencil, Eye, ChevronDown, ChevronRight } from 'lucide-react';
 
 interface ProjectDocumentsSectionProps {
   projectId: string;
   canManage: boolean;
+  tasks?: GanttTask[];
+  onUpdateTask?: (taskId: string, updates: Partial<GanttTask>) => Promise<{ success: boolean }>;
+  onEditTask?: (task: GanttTask) => void;
 }
 
 const isPdfUrl = (url: string) => /\.pdf(\?|#|$)/i.test(url);
 
-export function ProjectDocumentsSection({ projectId, canManage }: ProjectDocumentsSectionProps) {
+export function ProjectDocumentsSection({ projectId, canManage, tasks, onUpdateTask, onEditTask }: ProjectDocumentsSectionProps) {
   const { documents, isLoading, deleteDocument } = useProjectDocuments(projectId);
+  const { toast } = useToast();
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [editingDocument, setEditingDocument] = useState<ProjectDocument | null>(null);
   const [previewDocument, setPreviewDocument] = useState<ProjectDocument | null>(null);
+  const [expanded, setExpanded] = useState(false);
+
+  // Lampiran deliverable per task ikut ditampilkan di sini supaya bisa diunduh
+  // tanpa membuka dialog edit task.
+  const tasksWithAttachments = useMemo(
+    () => (tasks ?? []).filter(task => parseAttachmentUrls(task.deliverable_result).length > 0),
+    [tasks],
+  );
+
+  const removeTaskAttachment = (task: GanttTask, url: string) => {
+    if (!onUpdateTask) return;
+    void onUpdateTask(task.id, {
+      deliverable_result: serializeAttachmentUrls(
+        parseAttachmentUrls(task.deliverable_result).filter(item => item !== url),
+      ),
+    }).then(result => {
+      if (!result.success) {
+        toast({ title: 'Gagal menghapus lampiran', description: `Lampiran task "${task.name}" belum berhasil dihapus.`, variant: 'destructive' });
+      }
+    });
+  };
 
   // Group by category
   const grouped = documents.reduce<Record<string, typeof documents>>((acc, doc) => {
@@ -34,21 +63,29 @@ export function ProjectDocumentsSection({ projectId, canManage }: ProjectDocumen
   return (
     <>
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <FileText className="w-4 h-4" />
             Dokumen Project
           </CardTitle>
-          {canManage && (
-            <Button size="sm" variant="outline" onClick={() => setShowAddDialog(true)} className="gap-1">
-              <Plus className="w-4 h-4" /> Upload
+          <div className="flex flex-wrap items-center gap-2">
+            {expanded && canManage && (
+              <Button size="sm" variant="outline" onClick={() => setShowAddDialog(true)} className="gap-1">
+                <Plus className="w-4 h-4" /> Upload
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" className="gap-1.5" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+              {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              {expanded ? 'Sembunyikan dokumen' : 'Tampilkan dokumen'}
             </Button>
-          )}
+          </div>
         </CardHeader>
-        <CardContent>
+        {/* shortcut: semua dokumen tetap dirender, hanya area scrollnya dibatasi; ganti ke react-window bila dokumen per proyek tembus ratusan */}
+        {expanded && (
+        <CardContent className="max-h-[70vh] space-y-4 overflow-y-auto overscroll-contain">
           {isLoading ? (
             <p className="text-sm text-muted-foreground">Memuat...</p>
-          ) : documents.length === 0 ? (
+          ) : documents.length === 0 && tasksWithAttachments.length === 0 ? (
             <p className="text-sm text-muted-foreground">Belum ada dokumen</p>
           ) : (
             <div className="space-y-4">
@@ -99,9 +136,27 @@ export function ProjectDocumentsSection({ projectId, canManage }: ProjectDocumen
                   </div>
                 );
               })}
+              {tasksWithAttachments.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Lampiran Task</h4>
+                  <div className="space-y-3">
+                    {tasksWithAttachments.map(task => (
+                      <div key={task.id} className="space-y-1">
+                        <p className="text-[10px] font-medium text-muted-foreground">Task: {task.name}</p>
+                        <TaskAttachmentList
+                          value={task.deliverable_result}
+                          onRemove={canManage && onUpdateTask ? url => removeTaskAttachment(task, url) : undefined}
+                          onEdit={canManage && onEditTask ? () => onEditTask(task) : undefined}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </CardContent>
+        )}
       </Card>
 
       <AddDocumentDialog open={showAddDialog} onOpenChange={setShowAddDialog} projectId={projectId} />

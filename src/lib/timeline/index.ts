@@ -368,6 +368,37 @@ export const PHASE_COLOR_TOKENS: PhaseColorToken[] = [
   { bar: 'bg-chart-5', soft: 'bg-chart-5/15', border: 'border-chart-5/40', text: 'text-chart-5', dot: 'bg-chart-5' },
 ];
 
+/** Baris fase memakai netral; fokus warna ada pada status task. */
+export const NEUTRAL_PHASE_TOKEN: PhaseColorToken = {
+  bar: 'bg-muted-foreground/60',
+  soft: 'bg-muted',
+  border: 'border-border',
+  text: 'text-muted-foreground',
+  dot: 'bg-muted-foreground/50',
+};
+
+export type TaskBarTone = 'completed' | 'in_progress' | 'overdue' | 'pending' | 'not_started';
+
+/** Warna bar task mengikuti status, bukan fase. Token tema agar ikut dark mode. */
+export const TASK_BAR_TOKENS: Record<TaskBarTone, PhaseColorToken> = {
+  completed: { bar: 'bg-success', soft: 'bg-success/20', border: 'border-success/40', text: 'text-success', dot: 'bg-success' },
+  in_progress: { bar: 'bg-primary', soft: 'bg-primary/15', border: 'border-primary/30', text: 'text-primary', dot: 'bg-primary' },
+  overdue: { bar: 'bg-destructive', soft: 'bg-destructive/15', border: 'border-destructive/40', text: 'text-destructive', dot: 'bg-destructive' },
+  pending: { bar: 'bg-warning', soft: 'bg-warning/15', border: 'border-warning/40', text: 'text-warning', dot: 'bg-warning' },
+  not_started: { bar: 'bg-muted-foreground', soft: 'bg-muted', border: 'border-border', text: 'text-muted-foreground', dot: 'bg-muted-foreground' },
+};
+
+export function getTaskBarToken(
+  task: Pick<GanttTask, 'end_date' | 'status'>,
+  today: Date = new Date(),
+): PhaseColorToken {
+  if (task.status === 'completed') return TASK_BAR_TOKENS.completed;
+  if (task.status === 'pending') return TASK_BAR_TOKENS.pending;
+  if (isTaskOverdue(task, today)) return TASK_BAR_TOKENS.overdue;
+  if (task.status === 'in_progress') return TASK_BAR_TOKENS.in_progress;
+  return TASK_BAR_TOKENS.not_started;
+}
+
 const PHASE_ALIASES: Record<string, number> = {
   planning: 0,
   perencanaan: 0,

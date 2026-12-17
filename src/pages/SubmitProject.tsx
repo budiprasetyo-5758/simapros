@@ -224,7 +224,9 @@ export default function SubmitProject() {
                 onValueChange={(value) => setFormData(prev => ({ ...prev, master_proyek_id: value }))}
               >
                 <SelectTrigger className={`h-12 text-base ${errors.master_proyek_id ? 'border-destructive' : ''}`}>
-                  <SelectValue placeholder="Pilih kategori proyek" />
+                  <SelectValue placeholder="Pilih kategori proyek">
+                    {masterProyek.find((mp) => mp.id === formData.master_proyek_id)?.name}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {masterProyek.map((mp) => (
@@ -304,14 +306,16 @@ export default function SubmitProject() {
                 onValueChange={(value) => setFormData(prev => ({ ...prev, urgency: value as Urgency }))}
               >
                 <SelectTrigger className="h-12 text-base">
-                  <SelectValue placeholder="Pilih tingkat urgensi" />
+                  <SelectValue placeholder="Pilih tingkat urgensi">
+                    {urgencyOptions.find((opt) => opt.value === formData.urgency)?.label}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent className="max-w-[min(28rem,calc(100vw-2rem))]">
                   {urgencyOptions.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      <span className="font-medium">{opt.label}</span>
-                      <span className="block text-xs text-muted-foreground whitespace-normal">
-                        {opt.description}
+                    <SelectItem key={opt.value} value={opt.value} className="py-2">
+                      <span className="flex flex-col gap-0.5 whitespace-normal">
+                        <span className="font-medium">{opt.label}</span>
+                        <span className="text-xs text-muted-foreground">{opt.description}</span>
                       </span>
                     </SelectItem>
                   ))}

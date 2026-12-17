@@ -20,6 +20,8 @@ export interface TaskEditRequest {
   proposed_status: string | null;
   proposed_monev: string | null;
   proposed_wbs_number: string | null;
+  proposed_deliverable_result: string | null;
+  proposed_problem: string | null;
   is_new_task: boolean;
   is_delete_request: boolean;
   admin_note: string | null;
@@ -92,6 +94,8 @@ export function useTaskEditRequests(projectId?: string) {
         proposed_status: r.proposed_status,
         proposed_monev: r.proposed_monev,
         proposed_wbs_number: r.proposed_wbs_number,
+        proposed_deliverable_result: r.proposed_deliverable_result,
+        proposed_problem: r.proposed_problem,
         is_new_task: r.is_new_task,
         is_delete_request: r.is_delete_request,
         admin_note: r.admin_note,
@@ -286,6 +290,8 @@ export function useTaskEditRequests(projectId?: string) {
               status: request.proposed_status || 'not_started',
               monev: request.proposed_monev || '',
               wbs_number: request.proposed_wbs_number || '',
+              deliverable_result: request.proposed_deliverable_result || '',
+              problem: request.proposed_problem || '',
             });
 
           if (insertError) throw insertError;
@@ -303,6 +309,8 @@ export function useTaskEditRequests(projectId?: string) {
           if (request.proposed_status !== null) taskUpdates.status = request.proposed_status;
           if (request.proposed_monev !== null) taskUpdates.monev = request.proposed_monev;
           if (request.proposed_wbs_number !== null) taskUpdates.wbs_number = request.proposed_wbs_number;
+          if (request.proposed_deliverable_result !== null) taskUpdates.deliverable_result = request.proposed_deliverable_result;
+          if (request.proposed_problem !== null) taskUpdates.problem = request.proposed_problem;
 
           if (Object.keys(taskUpdates).length > 0) {
             const { error: taskError } = await supabase
