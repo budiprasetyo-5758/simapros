@@ -34,6 +34,8 @@ import type { PriorityFinalDecision, PriorityRecommendation } from "@/types/prio
 import { supabase } from "@/integrations/supabase/client";
 import { usePicOptions } from "@/hooks/usePicOptions";
 import { PriorityDecisionDialog } from "@/components/project/PriorityDecisionDialog";
+import { ProjectEvaluationDialog } from "@/components/approval/ProjectEvaluationDialog";
+import { createProjectEvaluationHandlers } from "@/lib/projectEvaluationActions";
 import { buildPriorityAssessmentView } from "@/lib/priorityAssessmentView";
 
 type CurrentPriorityAssessmentSnapshot = NonNullable<Project['current_priority_assessment']> & {
@@ -183,7 +185,14 @@ function PaginatedProjectGrid({
 export default function Index() {
   const navigate = useNavigate();
   const { user, loading: authLoading, isAdmin, isSuperAdmin, isProjectExecutor, profile } = useAuth();
-  const { projects, loading: projectsLoading, respondToPriority, reorderProjects } = useProjects();
+  const {
+    projects,
+    loading: projectsLoading,
+    respondToPriority,
+    reorderProjects,
+    recordPriorityAssessment,
+    updateProjectStatus,
+  } = useProjects();
   const { masterProyek } = useMasterProyek();
   const { activePicOptions } = usePicOptions('project');
   const { getCount, pendingStatusByProject, refetch: refetchEditRequestCounts } = useEditRequestCounts();
@@ -198,6 +207,7 @@ export default function Index() {
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFilter, setDateFilter] = useState<DashboardDateFilterValue>(createDefaultDashboardDateFilter);
   const [priorityDecisionProject, setPriorityDecisionProject] = useState<Project | null>(null);
+  const [evaluationProject, setEvaluationProject] = useState<Project | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [requestingProjectId, setRequestingProjectId] = useState<string | null>(null);
   // Proyek eksekutor dibatasi ke yang di-assign atau yang ia buat sendiri.
@@ -537,6 +547,16 @@ useEffect(() => {
 
   // Keputusan pengaju atas proyek berstatus Ditunda. Transisi status dijalankan
   // lewat RPC agar pengaju tidak perlu hak UPDATE langsung ke tabel projects.
+  const {
+    handlePriorityDecision: handleEvaluationPriorityDecision,
+    handleRevision: handleEvaluationRevision,
+  } = createProjectEvaluationHandlers({
+    projects,
+    recordPriorityAssessment,
+    updateProjectStatus,
+    toast,
+  });
+
   const handlePriorityDecision = async (projectId: string, decision: 'accepted' | 'withdrawn') => {
     const result = await respondToPriority(projectId, decision);
 
@@ -1120,6 +1140,7 @@ useEffect(() => {
                   showAdminNote={false}
                   compact
                   editRequestCount={getCount(project.id).total}
+                  onClick={isSuperAdmin ? () => setEvaluationProject(project) : undefined}
                 />
               )}
             />
@@ -1153,6 +1174,14 @@ useEffect(() => {
         open={!!priorityDecisionProject}
         onClose={() => setPriorityDecisionProject(null)}
         onDecide={handlePriorityDecision}
+      />
+
+      <ProjectEvaluationDialog
+        project={evaluationProject}
+        open={!!evaluationProject}
+        onClose={() => setEvaluationProject(null)}
+        onPriorityDecision={handleEvaluationPriorityDecision}
+        onRevision={handleEvaluationRevision}
       />
     </SimpleLayout>
   );

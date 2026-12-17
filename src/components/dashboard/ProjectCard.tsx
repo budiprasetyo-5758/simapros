@@ -17,6 +17,7 @@ interface ProjectCardProps {
   compact?: boolean;
   editRequestCount?: number;
   showObstaclesPreview?: boolean;
+  onClick?: () => void;
 }
 
 type CurrentPriorityAssessmentSnapshot = NonNullable<Project['current_priority_assessment']> & {
@@ -62,7 +63,7 @@ const finalDecisionBorderColor: Record<PriorityFinalDecision, string> = {
 const getCurrentAssessment = (project: Project): CurrentPriorityAssessmentSnapshot | null =>
   project.current_priority_assessment ?? null;
 
-export function ProjectCard({ project, showAdminNote = true, compact = false, editRequestCount = 0, showObstaclesPreview = false }: ProjectCardProps) {
+export function ProjectCard({ project, showAdminNote = true, compact = false, editRequestCount = 0, showObstaclesPreview = false, onClick }: ProjectCardProps) {
   const navigate = useNavigate();
   const assessment = getCurrentAssessment(project);
   const assessmentUnavailable = Boolean(project.current_priority_assessment_id && !assessment);
@@ -84,8 +85,15 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
       ? 'border-muted-foreground/40'
     : priorityConfig[project.priority].borderColor;
 
+  const isNavigable = project.status === 'approved' || project.status === 'active';
+  const isClickable = Boolean(onClick) || isNavigable;
+
   const handleClick = () => {
-    if (project.status === 'approved' || project.status === 'active') {
+    if (onClick) {
+      onClick();
+      return;
+    }
+    if (isNavigable) {
       navigate(`/project/${project.id}`);
     }
   };
@@ -95,7 +103,7 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
       className={cn(
          "transition-all border-l-4",
          cardBorderColor,
-        (project.status === 'approved' || project.status === 'active') && "cursor-pointer hover:shadow-md hover:border-primary/30",
+        isClickable && "cursor-pointer hover:shadow-md hover:border-primary/30",
         compact && "aspect-square flex flex-col"
       )}
       onClick={handleClick}

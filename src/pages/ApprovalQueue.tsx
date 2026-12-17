@@ -12,15 +12,14 @@ import { useMasterProyek } from '@/hooks/useMasterProyek';
 import { useToast } from '@/hooks/use-toast';
 import { SimpleLayout } from '@/components/layout/SimpleLayout';
 import { ProjectEvaluationDialog } from '@/components/approval/ProjectEvaluationDialog';
-import { Project, ProjectStatus } from '@/types/project';
+import { Project } from '@/types/project';
 import { quadrantConfig } from '@/lib/priorityMatrix';
-import type { SopAssessmentDecisionPayload } from '@/types/sopPriority2026';
 import { finalDecisionConfig, recommendationConfig } from '@/lib/priorityScoring';
+import { createProjectEvaluationHandlers } from '@/lib/projectEvaluationActions';
 import { buildPriorityAssessmentView } from '@/lib/priorityAssessmentView';
 import { format, parseISO } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
-import { supabase } from '@/integrations/supabase/client';
 
 export default function ApprovalQueue() {
   const navigate = useNavigate();
@@ -84,117 +83,12 @@ export default function ApprovalQueue() {
 
 
 
-  // Function to send notification
-  const sendNotification = async (
-    type: 'proposal_approved' | 'proposal_rejected' | 'proposal_revision' | 'priority_decision_required',
-    userId: string,
-    projectId: string,
-    projectTitle: string,
-    adminNote?: string
-  ): Promise<boolean> => {
-    try {
-      const { error } = await supabase.functions.invoke('send-notification', {
-        body: {
-          type,
-          userId,
-          projectId,
-          projectTitle,
-          adminNote,
-          sendEmail: true, // Always send email for proposal decisions
-        },
-      });
-      if (error) throw error;
-      return true;
-    } catch (error) {
-      console.error('Error sending notification:', error);
-      return false;
-    }
-  };
-
-  const handlePriorityDecision = async (
-    projectId: string,
-    payload: SopAssessmentDecisionPayload,
-  ): Promise<boolean> => {
-    const project = projects.find(p => p.id === projectId);
-
-    const result = await recordPriorityAssessment(projectId, payload);
-    if (!result.success) return false;
-
-    // GATED sengaja TIDAK memicu notifikasi ke pengaju. Keempat tipe yang
-    // tersedia di edge function semuanya menyesatkan untuk kondisi ini:
-    // `proposal_approved` menjanjikan eksekusi, `priority_decision_required`
-    // meminta pengaju menyetujui jadwal yang belum ada, `proposal_revision`
-    // mengarahkan ke formulir revisi padahal status tetap `pending`, dan
-    // `proposal_rejected` dilarang SOP 5.3. Klarifikasi finansial ditempuh
-    // lewat sesi probing yang dijalankan manual di luar sistem.
-    const isGated = payload.assessment.final_decision === 'gated';
-    let notificationSent = true;
-    if (project && !isGated) {
-      const isDeferred = payload.assessment.final_decision === 'deferred';
-      const isRejected = payload.assessment.final_decision === 'rejected';
-      const isConditional = payload.assessment.final_decision === 'conditional';
-      notificationSent = await sendNotification(
-        isDeferred
-          ? 'priority_decision_required'
-          : isRejected
-            ? 'proposal_rejected'
-            : 'proposal_approved',
-        project.requester_id,
-        projectId,
-        payload.editedData.title || project.title,
-        isConditional
-          ? `Disetujui bersyarat. ${payload.assessment.final_decision_note}`
-          : payload.assessment.final_decision_note,
-      );
-    }
-
-    const decisionLabel = finalDecisionConfig[payload.assessment.final_decision].label;
-    toast({
-      title: notificationSent ? 'Penilaian Prioritas Tersimpan' : 'Penilaian Tersimpan, Notifikasi Gagal',
-      description: notificationSent
-        ? isGated
-          ? `${decisionLabel}. Proyek tetap di Antrean Approval dan masuk lane GATED di Master Queue. Pengaju TIDAK dinotifikasi — jadwalkan sesi probing untuk justifikasi biaya-manfaat.`
-          : payload.assessment.final_decision === 'deferred'
-            ? `${decisionLabel}. Pengaju diminta meninjau jadwal usulan.`
-            : payload.assessment.final_decision === 'conditional'
-              ? `${decisionLabel}. Proyek masuk portofolio dengan syarat yang tercatat pada snapshot.`
-              : `${decisionLabel}. Snapshot penilaian dan keputusan telah disimpan.`
-        : 'Keputusan sudah aman tersimpan, tetapi notifikasi kepada pengaju perlu dikirim ulang.',
-      variant: notificationSent ? 'default' : 'destructive',
-    });
-    return true;
-  };
-
-  const handleRevision = async (projectId: string, revisionNote: string): Promise<boolean> => {
-    const project = projects.find(p => p.id === projectId);
-    const result = await updateProjectStatus(projectId, 'revision' as ProjectStatus, revisionNote);
-
-    if (result.success) {
-      // Send notification to user
-      if (project) {
-        await sendNotification(
-          'proposal_revision',
-          project.requester_id,
-          projectId,
-          project.title,
-          revisionNote
-        );
-      }
-      
-      toast({
-        title: 'Permintaan Revisi Dikirim',
-        description: 'Pengaju akan menerima notifikasi untuk memperbaiki pengajuan.',
-      });
-      return true;
-    } else {
-      toast({
-        title: 'Gagal',
-        description: 'Terjadi kesalahan saat mengirim permintaan revisi.',
-        variant: 'destructive',
-      });
-      return false;
-    }
-  };
+  const { handlePriorityDecision, handleRevision } = createProjectEvaluationHandlers({
+    projects,
+    recordPriorityAssessment,
+    updateProjectStatus,
+    toast,
+  });
 
   const priorityConfig = {
     low: { label: 'Rendah', className: 'bg-muted text-muted-foreground' },
