@@ -121,7 +121,7 @@ export default function PublicMonitoring() {
             const Icon = ps.icon;
             return (
               <button key={project.id}
-                onClick={() => navigate(`/monitor/${token}/project/${project.id}`)}
+                onClick={() => navigate(`/monitor/${token}/project/${project.id}`, { state: { fromDashboard: true } })}
                 className="bg-white border border-slate-200 rounded-xl p-5 text-left hover:shadow-lg hover:border-blue-200 transition-all duration-200 group">
                 <div className="flex items-start justify-between gap-2 mb-3">
                   <div className="flex flex-wrap items-center gap-1.5">

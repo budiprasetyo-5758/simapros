@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
 import { ArrowLeft, Building2, User, Calendar, FileText, ExternalLink, AlertTriangle, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, LoaderCircle } from 'lucide-react';
@@ -23,6 +23,8 @@ const progressStatusConfig: Record<ProjectProgressStatus, { label: string; class
 export default function PublicMonitoringProject() {
   const { token, projectId } = useParams<{ token: string; projectId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const fromDashboard = Boolean((location.state as { fromDashboard?: boolean } | null)?.fromDashboard);
   const [pageState, setPageState] = useState<PageState>('loading');
   const [project, setProject] = useState<Project | null>(null);
   const [tasks, setTasks] = useState<GanttTask[]>([]);
@@ -63,7 +65,16 @@ export default function PublicMonitoringProject() {
     return <Shell token={token}><div className="flex flex-col items-center py-16 gap-4 text-center"><div className="w-16 h-16 rounded-full bg-red-100 flex items-center justify-center"><AlertTriangle className="w-8 h-8 text-red-500" /></div><h2 className="text-2xl font-bold text-slate-800">Link Tidak Valid</h2><p className="text-slate-500">Link monitoring tidak valid atau sudah kedaluwarsa.</p></div></Shell>;
   }
   if (pageState === 'not_found' || !project) {
-    return <Shell token={token}><div className="flex flex-col items-center py-16 gap-4 text-center"><h2 className="text-xl font-bold text-slate-800">Proyek Tidak Ditemukan</h2><Button variant="outline" onClick={() => navigate(`/monitor/${token}`)}>Kembali ke Dashboard</Button></div></Shell>;
+    return (
+      <Shell token={token}>
+        <div className="flex flex-col items-center py-16 gap-4 text-center">
+          <h2 className="text-xl font-bold text-slate-800">Proyek Tidak Ditemukan</h2>
+          {fromDashboard && (
+            <Button variant="outline" onClick={() => navigate(`/monitor/${token}`)}>Kembali ke Dashboard</Button>
+          )}
+        </div>
+      </Shell>
+    );
   }
 
   const ps = progressStatusConfig[project.progress_status || 'in_progress'];
@@ -71,11 +82,13 @@ export default function PublicMonitoringProject() {
 
   return (
     <Shell token={token}>
-      {/* Back + Title */}
+      {/* Back (hanya saat dibuka dari dashboard monitoring) + Title */}
       <div className="flex items-center gap-3 mb-4">
-        <Button variant="ghost" size="icon" onClick={() => navigate(`/monitor/${token}`)} className="rounded-full bg-white border border-slate-200 shadow-sm hover:bg-slate-50">
-          <ArrowLeft className="w-4 h-4" />
-        </Button>
+        {fromDashboard && (
+          <Button variant="ghost" size="icon" onClick={() => navigate(`/monitor/${token}`)} className="rounded-full bg-white border border-slate-200 shadow-sm hover:bg-slate-50">
+            <ArrowLeft className="w-4 h-4" />
+          </Button>
+        )}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1 flex-wrap">
             {project.master_proyek && (
@@ -91,32 +104,8 @@ export default function PublicMonitoringProject() {
         </div>
       </div>
 
-      {/* Gantt Chart */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm mb-6">
-        {project.start_date && project.end_date ? (
-          <SpreadsheetGantt
-            tasks={tasks}
-            projectStartDate={project.start_date}
-            projectEndDate={project.end_date}
-            onAddTask={noop as any}
-            onUpdateTask={noop as any}
-            onDeleteTask={noopDelete as any}
-            readOnly={true}
-            projectId={project.id}
-            project={project}
-            isAdmin={false}
-            isProjectExecutor={false}
-            isProjectOwner={false}
-          />
-        ) : (
-          <div className="flex items-center justify-center py-12 text-slate-400">
-            <p>Tanggal proyek belum ditentukan</p>
-          </div>
-        )}
-      </div>
-
-      {/* Project Info Below Gantt */}
-      <div className="space-y-4">
+      {/* Project Info */}
+      <div className="space-y-4 mb-6">
         {/* Quick Info Row */}
         <div className="grid gap-3 md:grid-cols-4">
           <InfoCard icon={<Building2 className="w-5 h-5 text-blue-600" />} label="Unit Kerja" value={project.unit} />
@@ -163,6 +152,30 @@ export default function PublicMonitoringProject() {
               <FileText className="w-4 h-4 text-blue-600" /> Rangkuman Monitoring & Evaluasi
             </h3>
             <div className="text-sm text-slate-600 whitespace-pre-wrap leading-relaxed">{project.monev_summary}</div>
+          </div>
+        )}
+      </div>
+
+      {/* Gantt Chart */}
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+        {project.start_date && project.end_date ? (
+          <SpreadsheetGantt
+            tasks={tasks}
+            projectStartDate={project.start_date}
+            projectEndDate={project.end_date}
+            onAddTask={noop as any}
+            onUpdateTask={noop as any}
+            onDeleteTask={noopDelete as any}
+            readOnly={true}
+            projectId={project.id}
+            project={project}
+            isAdmin={false}
+            isProjectExecutor={false}
+            isProjectOwner={false}
+          />
+        ) : (
+          <div className="flex items-center justify-center py-12 text-slate-400">
+            <p>Tanggal proyek belum ditentukan</p>
           </div>
         )}
       </div>
