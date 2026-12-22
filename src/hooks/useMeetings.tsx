@@ -62,7 +62,7 @@ export function useMeetings(filters?: { projectId?: string; startDate?: string; 
             meetingDate: meeting.meeting_date,
             meetingTime: meeting.meeting_time,
             notifySuperAdmins: true,
-            sendEmail: true,
+            sendEmail: false,
           },
         });
       } catch (e) {

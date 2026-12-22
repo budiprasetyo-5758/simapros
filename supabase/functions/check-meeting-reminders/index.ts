@@ -69,7 +69,7 @@ serve(async (req: Request) => {
         projectTitle,
         daysRemaining,
         notifySuperAdmins: true,
-        sendEmail: true,
+        sendEmail: false,
       };
 
       const notifUrl = `${supabaseUrl}/functions/v1/send-notification`;
