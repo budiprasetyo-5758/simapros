@@ -511,11 +511,6 @@ export function getSopValidationErrors(draft: SopAssessmentDraft): string[] {
     // nilainya tetap disimpan sebagai snapshot audit bila diisi.
   }
 
-  // ---- Checklist kelengkapan (tidak menggugurkan) -------------------------
-  if (result.incompleteGates.length && !draft.eligibilityNotes.trim()) {
-    errors.push('Catatan kelayakan wajib diisi karena ada butir checklist yang belum lengkap.');
-  }
-
   return errors;
 }
 

@@ -1,3 +1,5 @@
+import { getStartingTaskProgress } from '@/lib/taskProgress';
+import { compareWbs } from '@/lib/timeline';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import {
@@ -603,7 +605,7 @@ export function useGanttTasks(projectId: string) {
         problem: task.problem || '',
         created_at: (task as unknown as { created_at?: string }).created_at,
       }));
-      setTasks(mappedTasks);
+      setTasks(mappedTasks.sort((a, b) => compareWbs(a.wbs_number, b.wbs_number)));
     } catch (error) {
       if (import.meta.env.DEV) {
         console.error('Error fetching tasks:', error);
@@ -638,6 +640,10 @@ export function useGanttTasks(projectId: string) {
       const { data: currentTask, error: currentTaskError } = await supabase.from('gantt_tasks').select('status, progress, progress_before_completion').eq('id', taskId).maybeSingle();
       if (currentTaskError) throw currentTaskError;
       const taskUpdates = { ...updates };
+      if (currentTask && updates.progress === undefined) {
+        const progress = getStartingTaskProgress(currentTask.status, updates.status);
+        if (progress !== undefined) taskUpdates.progress = progress;
+      }
       if (currentTask && updates.status === 'completed' && currentTask.status !== 'completed') {
         taskUpdates.progress_before_completion = currentTask.progress;
         taskUpdates.completed_at = new Date().toISOString();

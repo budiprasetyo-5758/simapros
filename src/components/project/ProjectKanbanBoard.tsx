@@ -1,3 +1,4 @@
+import { getStartingTaskProgress } from '@/lib/taskProgress';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   closestCorners,
@@ -377,7 +378,7 @@ export function ProjectKanbanBoard({ project, tasks, loading, canManage, canEdit
       ...source,
       kanban_column_id: targetColumn?.is_default ? null : targetColumnId,
       status: targetColumn?.default_status || (source.status === 'completed' ? 'in_progress' : source.status),
-      progress: targetColumn?.default_status === 'completed' ? 100 : source.status === 'completed' ? source.progress_before_completion ?? 0 : source.progress,
+      progress: targetColumn?.default_status === 'completed' ? 100 : source.status === 'completed' ? source.progress_before_completion ?? 0 : getStartingTaskProgress(source.status, targetColumn?.default_status ?? undefined) ?? source.progress,
       completed_at: targetColumn?.default_status === 'completed' ? source.completed_at || new Date().toISOString() : null,
       progress_before_completion: targetColumn?.default_status === 'completed' ? source.progress_before_completion ?? source.progress : null,
     } : source;

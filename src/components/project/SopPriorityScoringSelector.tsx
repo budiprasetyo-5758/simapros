@@ -23,6 +23,7 @@ import type { PriorityGateKey } from '@/types/priorityAssessment';
 import type {
   SopAssessmentDraft,
   SopCriterionKey,
+  SopNarrativeKey,
   SopScore,
 } from '@/types/sopPriority2026';
 import { cn } from '@/lib/utils';
@@ -110,12 +111,18 @@ export function SopPriorityScoringSelector({
     onChange({ ...value, scores: { ...value.scores, [key]: score } });
   };
 
-  const updateNarrative = (
-    field: 'justifications' | 'evidence',
-    key: SopCriterionKey | 'effort',
-    text: string,
-  ) => {
-    onChange({ ...value, [field]: { ...value[field], [key]: text } });
+  const getAssessmentNote = (key: SopNarrativeKey) => {
+    const context = value.justifications[key];
+    const evidence = value.evidence[key] ?? '';
+    if (!context?.trim()) return evidence;
+    return evidence.trim() ? context + '\n\n' + evidence : context;
+  };
+
+  const updateAssessmentNote = (key: SopNarrativeKey, text: string) => {
+    // Satukan teks lama saat catatan diedit. RPC memeriksa catatan skor tinggi melalui evidence.
+    const justifications = { ...value.justifications };
+    delete justifications[key];
+    onChange({ ...value, justifications, evidence: { ...value.evidence, [key]: text } });
   };
 
   const updateGate = (key: PriorityGateKey, complete: boolean) => {
@@ -123,6 +130,7 @@ export function SopPriorityScoringSelector({
   };
 
   const recommendation = result.recommendation ? recommendationConfig[result.recommendation] : null;
+  const effortEvidenceRequired = (value.effort ?? 0) >= EFFORT_HIGH_THRESHOLD;
   const financialGate = result.financialGate ? sopFinancialGateConfig[result.financialGate] : null;
   // 5 kriteria + effort + 8 butir checklist = 14 langkah. Catatan probing tidak
   // dihitung karena opsional.
@@ -245,37 +253,25 @@ export function SopPriorityScoringSelector({
                       ))}
                     </div>
 
-                    <div className="grid gap-3 md:grid-cols-2">
-                      <div className="space-y-2">
-                        <Label htmlFor={`${criterion.key}-justification`}>Konteks Penilaian</Label>
-                        <Textarea
-                          id={`${criterion.key}-justification`}
-                          value={value.justifications[criterion.key] ?? ''}
-                          onChange={(event) => updateNarrative('justifications', criterion.key, event.target.value)}
-                          disabled={disabled}
-                          rows={3}
-                          placeholder="Jelaskan kondisi proyek yang membuat pita rubrik ini paling sesuai..."
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor={`${criterion.key}-evidence`}>
-                          Bukti / Referensi {evidenceRequired ? '*' : '(disarankan)'}
-                        </Label>
-                        <Textarea
-                          id={`${criterion.key}-evidence`}
-                          value={value.evidence[criterion.key] ?? ''}
-                          onChange={(event) => updateNarrative('evidence', criterion.key, event.target.value)}
-                          disabled={disabled}
-                          rows={3}
-                          placeholder={criterion.evidenceHint}
-                          className={cn(evidenceRequired && !value.evidence[criterion.key]?.trim() && 'border-warning')}
-                        />
-                        {evidenceRequired && (
-                          <p className="text-xs text-muted-foreground">
-                            Skor {SOP_EVIDENCE_MIN_SCORE}–{SOP_SCALE_MAX} wajib disertai bukti.
-                          </p>
-                        )}
-                      </div>
+                    <div className="space-y-2">
+                      <Label htmlFor={`${criterion.key}-assessment-note`}>
+                        Catatan Penilaian {criterion.code} {evidenceRequired && '*'}
+                      </Label>
+                      <Textarea
+                        id={`${criterion.key}-assessment-note`}
+                        value={getAssessmentNote(criterion.key)}
+                        onChange={(event) => updateAssessmentNote(criterion.key, event.target.value)}
+                        disabled={disabled}
+                        rows={3}
+                        placeholder="Jelaskan dasar pemberian skor dan cantumkan bukti atau referensi yang relevan."
+                        aria-describedby={evidenceRequired ? `${criterion.key}-assessment-note-hint` : undefined}
+                        className={cn(evidenceRequired && !value.evidence[criterion.key]?.trim() && 'border-warning')}
+                      />
+                      {evidenceRequired && (
+                        <p id={`${criterion.key}-assessment-note-hint`} className="text-xs text-muted-foreground">
+                          Skor {SOP_EVIDENCE_MIN_SCORE}–{SOP_SCALE_MAX} wajib menyertakan bukti dalam catatan. {criterion.evidenceHint}
+                        </p>
+                      )}
                     </div>
                   </AccordionContent>
                 </AccordionItem>
@@ -318,30 +314,25 @@ export function SopPriorityScoringSelector({
               </Button>
             ))}
           </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="sop-effort-justification">Dasar Penilaian Effort</Label>
-              <Textarea
-                id="sop-effort-justification"
-                value={value.justifications.effort ?? ''}
-                onChange={(event) => updateNarrative('justifications', 'effort', event.target.value)}
-                disabled={disabled}
-                rows={3}
-                placeholder="Jelaskan durasi, dependensi, kebutuhan SDM/vendor, risiko implementasi, dan asumsi estimasi..."
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="sop-effort-evidence">
-                Bukti / Referensi {(value.effort ?? 0) >= EFFORT_HIGH_THRESHOLD ? '*' : '(disarankan)'}
-              </Label>
-              <Input
-                id="sop-effort-evidence"
-                value={value.evidence.effort ?? ''}
-                onChange={(event) => updateNarrative('evidence', 'effort', event.target.value)}
-                disabled={disabled}
-                placeholder="Estimasi teknis, dependency map, proposal vendor, atau capacity plan"
-              />
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor="sop-effort-assessment-note">
+              Catatan Penilaian Effort {effortEvidenceRequired && '*'}
+            </Label>
+            <Textarea
+              id="sop-effort-assessment-note"
+              value={getAssessmentNote('effort')}
+              onChange={(event) => updateAssessmentNote('effort', event.target.value)}
+              disabled={disabled}
+              rows={3}
+              placeholder="Jelaskan estimasi durasi, kebutuhan SDM, dan dependensi. Cantumkan referensi yang relevan."
+              aria-describedby={effortEvidenceRequired ? 'sop-effort-assessment-note-hint' : undefined}
+              className={cn(effortEvidenceRequired && !value.evidence.effort?.trim() && 'border-warning')}
+            />
+            {effortEvidenceRequired && (
+              <p id="sop-effort-assessment-note-hint" className="text-xs text-muted-foreground">
+                Effort {EFFORT_HIGH_THRESHOLD}–5 wajib menyertakan bukti atau dependensi dalam catatan.
+              </p>
+            )}
           </div>
         </div>
 
@@ -402,21 +393,17 @@ export function SopPriorityScoringSelector({
             })}
           </div>
 
-          {(result.incompleteGates.length > 0 || value.eligibilityNotes) && (
-            <div className="mt-4 space-y-2">
-              <Label htmlFor="sop-eligibility-notes">
-                Catatan Kelayakan {result.incompleteGates.length > 0 && '*'}
-              </Label>
-              <Textarea
-                id="sop-eligibility-notes"
-                value={value.eligibilityNotes}
-                onChange={(event) => onChange({ ...value, eligibilityNotes: event.target.value })}
-                disabled={disabled}
-                rows={3}
-                placeholder="Jelaskan butir yang belum lengkap, pemilik tindak lanjut, dan rencana klarifikasinya..."
-              />
-            </div>
-          )}
+          <div className="mt-4 space-y-2">
+            <Label htmlFor="sop-eligibility-notes">Catatan Kelayakan</Label>
+            <Textarea
+              id="sop-eligibility-notes"
+              value={value.eligibilityNotes}
+              onChange={(event) => onChange({ ...value, eligibilityNotes: event.target.value })}
+              disabled={disabled}
+              rows={3}
+              placeholder="Jelaskan butir yang belum lengkap, pemilik tindak lanjut, dan rencana klarifikasinya..."
+            />
+          </div>
         </div>
       </div>
 

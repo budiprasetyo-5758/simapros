@@ -1,4 +1,5 @@
-﻿import { useState, useEffect } from 'react';
+import { getStartingTaskProgress } from '@/lib/taskProgress';
+import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -162,7 +163,14 @@ export function AdminTaskEditDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="admin_status">Status</Label>
-              <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v as TaskStatus })}>
+              <Select
+                value={form.status}
+                onValueChange={(status: TaskStatus) => setForm(prev => ({
+                  ...prev,
+                  status,
+                  progress: getStartingTaskProgress(prev.status, status) ?? prev.progress,
+                }))}
+              >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="not_started">Not Started</SelectItem>

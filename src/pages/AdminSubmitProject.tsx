@@ -11,6 +11,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useMasterProyek } from '@/hooks/useMasterProyek';
 import { useUnitKerja } from '@/hooks/useUnitKerja';
 import { useToast } from '@/hooks/use-toast';
+import { useProjectDraft } from '@/hooks/useProjectDraft';
 import { SimpleLayout } from '@/components/layout/SimpleLayout';
 import { validateProjectForm } from '@/lib/validations/project';
 import { supabase } from '@/integrations/supabase/client';
@@ -20,7 +21,6 @@ export default function AdminSubmitProject() {
   const navigate = useNavigate();
   const {
     user,
-    profile,
     isSuperAdmin,
     loading: authLoading
   } = useAuth();
@@ -43,7 +43,9 @@ export default function AdminSubmitProject() {
   const [unitDialogOpen, setUnitDialogOpen] = useState(false);
   const [newUnitName, setNewUnitName] = useState('');
   const [isAddingUnit, setIsAddingUnit] = useState(false);
-  const [formData, setFormData] = useState({
+  const {
+    formData, setFormData, isDraftLoading, isSavingDraft, saveDraft, clearDraft,
+  } = useProjectDraft(isSuperAdmin ? user?.id : undefined, 'admin', () => ({
     title: '',
     description: '',
     unit: '',
@@ -52,7 +54,7 @@ export default function AdminSubmitProject() {
     master_proyek_id: '',
     requester_name: '',
     pic: ''
-  });
+  }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Data lama bisa punya nama unit/divisi di pic_options dengan pic_type 'project',
   // jadi buang yang namanya sudah ada di master unit kerja.
@@ -67,6 +69,7 @@ export default function AdminSubmitProject() {
   }, [user, authLoading, isSuperAdmin, navigate]);
   const handleSubmit = async (e: React.FormEvent, skipEvaluation = false) => {
     e.preventDefault();
+    if (!user || !isSuperAdmin || isDraftLoading || isSavingDraft || isSubmitting) return;
     const validation = validateProjectForm(formData);
     if (!validation.success) {
       setErrors(validation.errors || {});
@@ -116,8 +119,8 @@ export default function AdminSubmitProject() {
       project_stage: 'planning',
       pic: formData.pic
     }).select('id').single();
-    setIsSubmitting(false);
     if (!error) {
+      await clearDraft();
       if (skipEvaluation) {
         toast({
           title: 'Proyek Berhasil Dibuat',
@@ -132,6 +135,7 @@ export default function AdminSubmitProject() {
         navigate('/approval');
       }
     } else {
+      setIsSubmitting(false);
       toast({
         title: 'Gagal Membuat Proyek',
         description: error.message || 'Terjadi kesalahan. Silakan coba lagi.',
@@ -139,7 +143,7 @@ export default function AdminSubmitProject() {
       });
     }
   };
-  if (authLoading || masterLoading || picLoading || unitLoading) {
+  if (authLoading || isDraftLoading || masterLoading || picLoading || unitLoading) {
     return <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
       </div>;
@@ -171,7 +175,7 @@ export default function AdminSubmitProject() {
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={e => handleSubmit(e)} className="space-y-6">
             <div className="space-y-2">
               <Label htmlFor="requester_name" className="text-base">Nama Pemohon *</Label>
               <Input id="requester_name" placeholder="Nama user yang meminta proyek ini" value={formData.requester_name} onChange={e => setFormData(prev => ({
@@ -281,11 +285,14 @@ export default function AdminSubmitProject() {
             </div>
 
             <div className="flex flex-col gap-3 pt-4 sm:flex-row">
-              <Button type="button" onClick={e => handleSubmit(e, true)} disabled={isSubmitting} className="h-12 sm:flex-1">
+              <Button type="button" onClick={e => handleSubmit(e, true)} disabled={isSubmitting || isSavingDraft} className="h-12 sm:flex-1">
                 Buat
               </Button>
-              <Button type="submit" className="h-12 sm:flex-1" disabled={isSubmitting}>
+              <Button type="submit" className="h-12 sm:flex-1" disabled={isSubmitting || isSavingDraft}>
                 {isSubmitting ? 'Menyimpan...' : 'Buat & Evaluasi'}
+              </Button>
+              <Button type="button" variant="outline" onClick={saveDraft} disabled={isSubmitting || isSavingDraft} className="h-12">
+                {isSavingDraft ? 'Menyimpan Draft...' : 'Simpan Draft'}
               </Button>
               <Button type="button" variant="outline" onClick={() => navigate('/')} className="h-12">
                 Batal
