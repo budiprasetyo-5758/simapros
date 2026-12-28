@@ -1,4 +1,5 @@
-﻿import { useState, useEffect } from 'react';
+import { getStartingTaskProgress } from '@/lib/taskProgress';
+import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -103,7 +104,7 @@ export function TaskEditRequestDialog({
     
     setIsSubmitting(true);
     try {
-      const changes: Record<string, any> = {};
+      const changes: Parameters<TaskEditRequestDialogProps['onSubmit']>[0] = {};
       
       if (isNewTask) {
         // For new task, include all fields
@@ -262,7 +263,14 @@ export function TaskEditRequestDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="status">Status</Label>
-              <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v as TaskStatus })}>
+              <Select
+                value={form.status}
+                onValueChange={(status: TaskStatus) => setForm(prev => ({
+                  ...prev,
+                  status,
+                  progress: getStartingTaskProgress(prev.status, status) ?? prev.progress,
+                }))}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>

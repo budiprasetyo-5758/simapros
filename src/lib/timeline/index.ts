@@ -423,13 +423,13 @@ export function getPhaseColorToken(task: Pick<GanttTask, 'phase'>): PhaseColorTo
   return PHASE_COLOR_TOKENS[hash % PHASE_COLOR_TOKENS.length];
 }
 
-function compareWbs(a: string, b: string): number {
+export function compareWbs(a: string, b: string): number {
   const pa = (a || '').split('.').map((part) => parseInt(part, 10));
   const pb = (b || '').split('.').map((part) => parseInt(part, 10));
   const length = Math.max(pa.length, pb.length);
   for (let i = 0; i < length; i++) {
-    const av = Number.isNaN(pa[i]) ? 0 : pa[i];
-    const bv = Number.isNaN(pb[i]) ? 0 : pb[i];
+    const av = pa[i] || 0;
+    const bv = pb[i] || 0;
     if (av !== bv) return av - bv;
   }
   return 0;

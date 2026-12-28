@@ -197,9 +197,11 @@ test('checklist yang belum lengkap menandai needs_probing tanpa mengubah rekomen
   assert.deepEqual(sop.getSopValidationErrors(draft), []);
 });
 
-test('checklist belum lengkap tanpa catatan kelayakan ditolak validasi', () => {
-  const errors = sop.getSopValidationErrors(completeDraft({ gates: {} }));
-  assert.ok(errors.some((error) => error.includes('Catatan kelayakan')));
+test('checklist belum lengkap dapat disimpan tanpa catatan kelayakan', () => {
+  const draft = completeDraft({ gates: {}, eligibilityNotes: '  ' });
+  assert.equal(sop.calculateSopAssessment(draft).eligibilityStatus, 'needs_probing');
+  assert.deepEqual(sop.getSopValidationErrors(draft), []);
+  assert.equal(sop.toSopAssessmentSubmission(draft, decision())?.eligibility_notes, '');
 });
 
 test('bukti wajib mulai skor 7, tidak untuk skor 6', () => {

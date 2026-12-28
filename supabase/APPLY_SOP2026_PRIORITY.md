@@ -10,6 +10,7 @@ Pada database yang belum pernah menjalankannya, kerjakan dulu urutan itu sampai
 selesai, baru lanjut ke sini.
 
 1. Jalankan seluruh `_batch9_sop2026_priority.sql` dalam satu eksekusi.
+2. Jalankan `_batch11_optional_eligibility_notes.sql` sebelum deploy frontend. Untuk database yang telah menerapkan batch 9, jalankan langkah 2 saja.
 
 Tidak ada `ALTER TYPE ... ADD VALUE` di batch ini, sehingga seluruh script boleh
 berada dalam satu transaksi.
@@ -59,9 +60,9 @@ langsung usulan yang belum jelas.
   tanpa `_override_reason` → harus ditolak; dengan alasan → tersimpan.
 - **Bukti:** skor 7 tanpa evidence → ditolak; skor 6 tanpa evidence → diterima.
 - **Skala:** kirim skor 0 atau 11 → ditolak.
-- **Checklist non-veto:** kosongkan beberapa gate → `eligibility_status` menjadi
-  `needs_probing` dan `eligibility_notes` wajib, tetapi
-  `calculated_recommendation` **tidak** berubah menjadi penolakan.
+- **Checklist non-veto:** kosongkan beberapa gate dan biarkan catatan kosong.
+  Keputusan berhasil disimpan dengan `eligibility_status = 'needs_probing'`,
+  `eligibility_notes = NULL`, dan rekomendasi hasil skoring.
 - **Penilaian ulang:** nilai ulang proyek yang sudah punya
   `current_priority_assessment_id` → `revision_no` bertambah, snapshot lama tetap
   ada, pointer proyek pindah ke revisi terbaru.

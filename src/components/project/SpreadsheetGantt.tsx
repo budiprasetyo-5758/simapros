@@ -1,3 +1,4 @@
+import { getStartingTaskProgress } from '@/lib/taskProgress';
 import { useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
@@ -100,10 +101,16 @@ export function SpreadsheetGantt({
   }, [tasks]);
 
   const handleFieldChange = (taskId: string, field: keyof GanttTask, value: string | number) => {
-    setEditedTasks((prev) => ({
-      ...prev,
-      [taskId]: { ...prev[taskId], [field]: value },
-    }));
+    setEditedTasks(prev => {
+      const edits = prev[taskId];
+      const nextEdits = { ...edits, [field]: value };
+      if (field === 'status' && typeof value === 'string') {
+        const previousStatus = edits?.status ?? tasks.find(task => task.id === taskId)?.status;
+        const progress = previousStatus ? getStartingTaskProgress(previousStatus, value) : undefined;
+        if (progress !== undefined) nextEdits.progress = progress;
+      }
+      return { ...prev, [taskId]: nextEdits };
+    });
   };
 
   const handleSaveAll = async () => {
@@ -191,19 +198,25 @@ export function SpreadsheetGantt({
   }) => onAddTask({ project_id: projectId, ...data, progress: 0 });
 
   const handleDeleteTask = async (task: GanttTask) => {
-    const subtasks = tasks.filter((subtask) => subtask.parent_task_id === task.id);
-    for (const subtask of subtasks) await onDeleteTask(subtask.id);
-    await onDeleteTask(task.id);
+    const result = await onDeleteTask(task.id);
+    if (!result.success) {
+      toast({ title: 'Gagal menghapus task', variant: 'destructive' });
+      return;
+    }
     setDeleteConfirm(null);
     toast({ title: 'Task dihapus', description: `"${task.name}" berhasil dihapus` });
   };
 
   const handleDeletePhase = async (phase: string) => {
     const phaseTasks = tasks.filter((task) => task.phase === phase);
-    for (const task of phaseTasks) {
-      const subtasks = tasks.filter((subtask) => subtask.parent_task_id === task.id);
-      for (const subtask of subtasks) await onDeleteTask(subtask.id);
-      await onDeleteTask(task.id);
+    const phaseTaskIds = new Set(phaseTasks.map(task => task.id));
+    const tasksToDelete = phaseTasks.filter(task => !task.parent_task_id || !phaseTaskIds.has(task.parent_task_id));
+    for (const task of tasksToDelete) {
+      const result = await onDeleteTask(task.id);
+      if (!result.success) {
+        toast({ title: 'Fase belum berhasil dihapus', description: `Task "${task.name}" belum terhapus.`, variant: 'destructive' });
+        return;
+      }
     }
     setDeleteConfirm(null);
     toast({ title: 'Fase dihapus', description: `Fase "${phase}" dan semua task-nya berhasil dihapus` });

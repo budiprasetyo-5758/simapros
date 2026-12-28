@@ -1,3 +1,4 @@
+import { IN_PROGRESS_PERCENT } from '@/lib/taskProgress';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, CornerDownRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -33,7 +34,7 @@ const statusLabels: Record<TaskStatus, string> = {
 
 const statusProgress: Record<TaskStatus, number> = {
   not_started: 0,
-  in_progress: 50,
+  in_progress: IN_PROGRESS_PERCENT,
   completed: 100,
   pending: 0,
 };
@@ -164,14 +165,6 @@ export function ProjectTaskListSection({ tasks, loading, project, isSuperAdmin, 
 
   const deleteTask = async () => {
     if (!deletingTask) return;
-    const subtasks = tasks.filter(task => task.parent_task_id === deletingTask.id);
-    for (const subtask of subtasks) {
-      const result = await onDeleteTask(subtask.id);
-      if (!result.success) {
-        toast({ title: 'Gagal menghapus task', description: `Subtask "${subtask.name}" belum berhasil dihapus.`, variant: 'destructive' });
-        return;
-      }
-    }
     const result = await onDeleteTask(deletingTask.id);
     if (!result.success) {
       toast({ title: 'Gagal menghapus task', description: `Task "${deletingTask.name}" belum berhasil dihapus.`, variant: 'destructive' });

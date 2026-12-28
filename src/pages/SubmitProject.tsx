@@ -7,10 +7,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAuth } from '@/hooks/useAuth';
-import { useProjects } from '@/hooks/useProjects';
 import { useMasterProyek } from '@/hooks/useMasterProyek';
 import { useUnitKerja } from '@/hooks/useUnitKerja';
 import { useToast } from '@/hooks/use-toast';
+import { useProjectDraft } from '@/hooks/useProjectDraft';
 import { SimpleLayout } from '@/components/layout/SimpleLayout';
 import { validateProjectForm } from '@/lib/validations/project';
 import { supabase } from '@/integrations/supabase/client';
@@ -19,27 +19,32 @@ import { Urgency, urgencyOptions } from '@/lib/priorityMatrix';
 
 export default function SubmitProject() {
   const navigate = useNavigate();
-  const { user, profile, loading: authLoading, isProjectExecutor } = useAuth();
-  const { addProject } = useProjects();
+  const { user, profile, isProjectExecutor, isSuperAdmin, loading: authLoading } = useAuth();
+  const requiresCategory = isProjectExecutor || isSuperAdmin;
   const { masterProyek, loading: masterLoading } = useMasterProyek();
   const { unitKerja, loading: unitLoading } = useUnitKerja();
   const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
 
   // Get user's unit kerja name
   const userUnitKerja = unitKerja.find(u => u.id === profile?.unit_kerja_id);
 
-  const [formData, setFormData] = useState({
+  const {
+    formData: draftFields, setFormData, attachmentFile, setAttachmentFile,
+    isDraftLoading, isSavingDraft, saveDraft, clearDraft,
+  } = useProjectDraft(user?.id, 'submission', () => ({
     title: '',
     description: '',
-    unit: '',
-    start_date: format(new Date(), 'yyyy-MM-dd'), // Auto-fill with today
     end_date: '',
     master_proyek_id: '',
     urgency: 'medium' as Urgency,
-  });
+  }));
+  const formData = {
+    ...draftFields,
+    unit: userUnitKerja?.name ?? '',
+    start_date: format(new Date(), 'yyyy-MM-dd'),
+  };
 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -52,13 +57,6 @@ export default function SubmitProject() {
       navigate('/complete-profile');
     }
   }, [user, authLoading, profile, navigate]);
-
-  // Set unit from user's unit kerja
-  useEffect(() => {
-    if (userUnitKerja) {
-      setFormData(prev => ({ ...prev, unit: userUnitKerja.name }));
-    }
-  }, [userUnitKerja]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -108,6 +106,7 @@ export default function SubmitProject() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user || isDraftLoading || isSavingDraft || isSubmitting) return;
 
     const validation = validateProjectForm(formData);
 
@@ -126,18 +125,18 @@ export default function SubmitProject() {
       return;
     }
 
-    if (!formData.master_proyek_id) {
-      setErrors(prev => ({ ...prev, master_proyek_id: 'Pilih proyek terlebih dahulu' }));
+    if (requiresCategory && !formData.master_proyek_id) {
+      setErrors(prev => ({ ...prev, master_proyek_id: 'Pilih kategori proyek terlebih dahulu' }));
       return;
     }
 
     setErrors({});
     setIsSubmitting(true);
 
-    // Upload attachment if exists
-    let attachmentUrl: string | null = null;
-    if (attachmentFile) {
-      attachmentUrl = await uploadAttachment();
+    const attachmentUrl = await uploadAttachment();
+    if (!attachmentUrl) {
+      setIsSubmitting(false);
+      return;
     }
 
     const validatedData = validation.data!;
@@ -157,7 +156,7 @@ export default function SubmitProject() {
       priority: 'medium', // Default priority, will be set by Super Admin
       start_date: validatedData.start_date,
       end_date: validatedData.end_date,
-      master_proyek_id: formData.master_proyek_id,
+      master_proyek_id: requiresCategory ? formData.master_proyek_id : null,
       requester_id: user!.id,
       requester_name: userProfile?.name || user!.email || 'Unknown',
       status: 'pending',
@@ -168,15 +167,15 @@ export default function SubmitProject() {
       urgency_claimed: formData.urgency,
     }]);
 
-    setIsSubmitting(false);
-
     if (!error) {
+      await clearDraft();
       toast({
         title: 'Pengajuan Berhasil',
         description: 'Proyek Anda telah dikirim dan menunggu approval.',
       });
       navigate('/');
     } else {
+      setIsSubmitting(false);
       toast({
         title: 'Gagal Mengajukan',
         description: error.message || 'Terjadi kesalahan. Silakan coba lagi.',
@@ -185,7 +184,7 @@ export default function SubmitProject() {
     }
   };
 
-  if (authLoading || masterLoading || unitLoading) {
+  if (authLoading || isDraftLoading || (requiresCategory && masterLoading) || unitLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
@@ -217,32 +216,34 @@ export default function SubmitProject() {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="space-y-2">
-              <Label htmlFor="master_proyek" className="text-base">Kategori Proyek *</Label>
-              <Select
-                value={formData.master_proyek_id}
-                onValueChange={(value) => setFormData(prev => ({ ...prev, master_proyek_id: value }))}
-              >
-                <SelectTrigger className={`h-12 text-base ${errors.master_proyek_id ? 'border-destructive' : ''}`}>
-                  <SelectValue placeholder="Pilih kategori proyek">
-                    {masterProyek.find((mp) => mp.id === formData.master_proyek_id)?.name}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {masterProyek.map((mp) => (
-                    <SelectItem key={mp.id} value={mp.id}>
-                      <div className="flex flex-col">
-                        <span className="font-medium">{mp.name}</span>
-                        {mp.description && (
-                          <span className="text-xs text-muted-foreground">{mp.description}</span>
-                        )}
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {errors.master_proyek_id && <p className="text-sm text-destructive">{errors.master_proyek_id}</p>}
-            </div>
+            {requiresCategory && (
+              <div className="space-y-2">
+                <Label htmlFor="master_proyek" className="text-base">Kategori Proyek *</Label>
+                <Select
+                  value={formData.master_proyek_id}
+                  onValueChange={(value) => setFormData(prev => ({ ...prev, master_proyek_id: value }))}
+                >
+                  <SelectTrigger id="master_proyek" className={`h-12 text-base ${errors.master_proyek_id ? 'border-destructive' : ''}`}>
+                    <SelectValue placeholder="Pilih kategori proyek">
+                      {masterProyek.find((mp) => mp.id === formData.master_proyek_id)?.name}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {masterProyek.map((mp) => (
+                      <SelectItem key={mp.id} value={mp.id}>
+                        <div className="flex flex-col">
+                          <span className="font-medium">{mp.name}</span>
+                          {mp.description && (
+                            <span className="text-xs text-muted-foreground">{mp.description}</span>
+                          )}
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errors.master_proyek_id && <p className="text-sm text-destructive">{errors.master_proyek_id}</p>}
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="title" className="text-base">Judul Proyek *</Label>
@@ -386,13 +387,16 @@ export default function SubmitProject() {
               {errors.attachment && <p className="text-sm text-destructive">{errors.attachment}</p>}
             </div>
 
-            <div className="flex gap-4 pt-4">
+            <div className="flex flex-col gap-3 pt-4 sm:flex-row">
               <Button
                 type="submit"
                 className="flex-1 h-12 text-base"
-                disabled={isSubmitting || isUploading}
+                disabled={isSubmitting || isUploading || isSavingDraft}
               >
                 {isSubmitting ? 'Mengirim...' : 'Ajukan Proyek'}
+              </Button>
+              <Button type="button" variant="outline" onClick={saveDraft} disabled={isSubmitting || isSavingDraft} className="h-12">
+                {isSavingDraft ? 'Menyimpan Draft...' : 'Simpan Draft'}
               </Button>
               <Button type="button" variant="outline" onClick={() => navigate('/')} className="h-12">
                 Batal
