@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { usePicOptions } from '@/hooks/usePicOptions';
 import { useAuth } from '@/hooks/useAuth';
 import { useMasterProyek } from '@/hooks/useMasterProyek';
@@ -232,17 +233,14 @@ export default function AdminSubmitProject() {
             <div className="space-y-2">
               <Label htmlFor="unit" className="text-base">Unit/Divisi *</Label>
               <div className="flex flex-col gap-2 sm:flex-row">
-              <Select value={formData.unit} onValueChange={value => setFormData(prev => ({
-              ...prev,
-              unit: value
-            }))}>
-                <SelectTrigger className="h-12 text-base sm:flex-1">
-                  <SelectValue placeholder="Pilih unit/divisi pemohon" />
-                </SelectTrigger>
-                <SelectContent>
-                  {unitKerja.map(unit => <SelectItem key={unit.id} value={unit.name}>{unit.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={formData.unit}
+                onValueChange={value => setFormData(prev => ({ ...prev, unit: value }))}
+                placeholder="Pilih unit/divisi pemohon"
+                searchPlaceholder="Cari unit/divisi..."
+                triggerClassName="h-12 text-base sm:flex-1 focus:ring-0 focus:ring-offset-0"
+                options={unitKerja.map(unit => ({ value: unit.name, label: unit.name }))}
+              />
               <Button type="button" variant="outline" className="h-12 gap-2" onClick={() => setUnitDialogOpen(true)}><Plus className="w-4 h-4" />Tambah Unit/Divisi</Button>
               </div>
               {unitKerja.length === 0 && <p className="text-xs text-muted-foreground">
