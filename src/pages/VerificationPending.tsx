@@ -99,10 +99,10 @@ export default function VerificationPending() {
         </CardHeader>
         
         <CardContent className="space-y-4">
-          <div className="bg-muted/50 rounded-lg p-4 text-sm text-muted-foreground space-y-1">
-            <p>📧 Periksa folder inbox dan spam di email Anda</p>
-            <p>⏳ Link verifikasi hanya bisa dipakai sekali</p>
-            <p>🔄 Setelah verifikasi, Anda bisa langsung login</p>
+          <div className="bg-muted/50 rounded-lg p-4 text-sm text-muted-foreground space-y-1.5">
+            <p>Periksa folder inbox dan spam di email Anda</p>
+            <p>Link verifikasi hanya bisa dipakai sekali</p>
+            <p>Setelah verifikasi, Anda bisa langsung login</p>
           </div>
 
           {/* Email input fallback if no email is available */}
@@ -119,31 +119,40 @@ export default function VerificationPending() {
             </div>
           )}
 
-          <Button
-            onClick={handleResend}
-            variant="outline"
-            className="w-full gap-2"
-            disabled={isResending || (!email && !emailInput.trim())}
-          >
-            {isResending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <RefreshCw className="w-4 h-4" />
-            )}
-            Kirim Ulang Email Verifikasi
-          </Button>
+          <div className="space-y-2.5">
+            <Button asChild className="h-11 w-full cursor-pointer gap-2">
+              <a href="https://mail.google.com/" target="_blank" rel="noopener noreferrer">
+                <Mail className="h-4 w-4" aria-hidden="true" />
+                Buka Gmail
+              </a>
+            </Button>
 
-          <Button
-            variant="ghost"
-            className="w-full gap-2"
-            onClick={() => {
-              sessionStorage.removeItem('pendingVerificationEmail');
-              navigate('/auth');
-            }}
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Kembali ke Halaman Login
-          </Button>
+            <Button
+              onClick={handleResend}
+              variant="outline"
+              className="h-11 w-full cursor-pointer gap-2"
+              disabled={isResending || (!email && !emailInput.trim())}
+            >
+              {isResending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              Kirim Ulang Email Verifikasi
+            </Button>
+
+            <Button
+              variant="ghost"
+              className="h-11 w-full cursor-pointer gap-2"
+              onClick={() => {
+                sessionStorage.removeItem('pendingVerificationEmail');
+                navigate('/auth');
+              }}
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Kembali ke Halaman Login
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>

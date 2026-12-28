@@ -59,6 +59,8 @@ test('TaskTimeline renders phases, bars and stats', () => {
   assert.match(html, /Total Tugas/);
   assert.match(html, /Pelaksanaan/);
   assert.match(html, /Rapat koordinasi/);
+  assert.match(html, /PIC:/);
+  assert.match(html, /Rani/);
   assert.match(html, /Bulanan/);
   // Month view header: month group + M1 (1 – 7 Jan) chunk labels.
   assert.match(html, /Januari 2026/);

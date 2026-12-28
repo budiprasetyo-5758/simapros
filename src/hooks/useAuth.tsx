@@ -2,6 +2,7 @@ import { useState, useEffect, createContext, useContext, ReactNode } from 'react
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { UserProfile, UserRole, AppRole } from '@/types/project';
+import { toInvokeError } from '@/lib/functionError';
 
 interface AuthContextType {
   user: User | null;
@@ -18,20 +19,11 @@ interface AuthContextType {
   signInWithGoogle: () => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
   resendVerification: (email: string) => Promise<{ error: Error | null }>;
+  requestPasswordReset: (email: string) => Promise<{ error: Error | null }>;
   updateEmail: (newEmail: string) => Promise<{ error: Error | null }>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-async function toInvokeError(error: unknown): Promise<Error> {
-  const context = (error as { context?: Response }).context;
-  const body = context ? await context.json().catch(() => null) : null;
-  return new Error(
-    typeof body?.error === 'string'
-      ? body.error
-      : error instanceof Error ? error.message : 'Gagal menghubungi server',
-  );
-}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -183,6 +175,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const requestPasswordReset = async (email: string) => {
+    try {
+      const { error } = await supabase.functions.invoke('send-password-reset', {
+        body: { email },
+      });
+      if (error) return { error: await toInvokeError(error) };
+      return { error: null };
+    } catch (error) {
+      return { error: error instanceof Error ? error : new Error(String(error)) };
+    }
+  };
+
   const updateEmail = async (newEmail: string) => {
     try {
       const { error } = await supabase.auth.updateUser({ email: newEmail });
@@ -218,6 +222,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signInWithGoogle,
     signOut,
     resendVerification,
+    requestPasswordReset,
     updateEmail,
   };
 

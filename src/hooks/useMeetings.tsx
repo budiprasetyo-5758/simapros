@@ -13,6 +13,20 @@ export interface Meeting {
   attachment_url: string | null;
   created_at: string;
   updated_at: string;
+  google_calendar_event_id?: string | null;
+}
+
+function syncMeetingToGoogleCalendar(body: Record<string, unknown>) {
+  try {
+    void supabase.functions
+      .invoke('sync-google-calendar-event', { body })
+      .then(({ error }) => {
+        if (error) console.error('Google Calendar sync failed:', error);
+      })
+      .catch((error) => console.error('Google Calendar sync failed:', error));
+  } catch (error) {
+    console.error('Google Calendar sync failed:', error);
+  }
 }
 
 export function useMeetings(filters?: { projectId?: string; startDate?: string; endDate?: string }) {
@@ -49,6 +63,7 @@ export function useMeetings(filters?: { projectId?: string; startDate?: string; 
     onSuccess: async (data) => {
       queryClient.invalidateQueries({ queryKey: ['meetings'] });
       toast({ title: 'Meeting berhasil ditambahkan' });
+      syncMeetingToGoogleCalendar({ action: 'create', meetingId: (data as Meeting).id });
 
       // Send notification to super admins
       try {
@@ -88,9 +103,10 @@ export function useMeetings(filters?: { projectId?: string; startDate?: string; 
       const { error } = await supabase.from('meetings' as any).update(updates).eq('id', id);
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['meetings'] });
       toast({ title: 'Meeting berhasil diperbarui' });
+      syncMeetingToGoogleCalendar({ action: 'update', meetingId: variables.id });
     },
     onError: (err: any) => {
       toast({ title: 'Gagal memperbarui meeting', description: err.message, variant: 'destructive' });
@@ -99,12 +115,22 @@ export function useMeetings(filters?: { projectId?: string; startDate?: string; 
 
   const deleteMeeting = useMutation({
     mutationFn: async (id: string) => {
+      // Capture event mapping before the row is deleted so Google can remove the event.
+      const { data: meeting } = await supabase
+        .from('meetings' as any)
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
       const { error } = await supabase.from('meetings' as any).delete().eq('id', id);
       if (error) throw error;
+      return (meeting ?? null) as unknown as Meeting | null;
     },
-    onSuccess: () => {
+    onSuccess: (meeting) => {
       queryClient.invalidateQueries({ queryKey: ['meetings'] });
       toast({ title: 'Meeting berhasil dihapus' });
+      if (meeting) {
+        syncMeetingToGoogleCalendar({ action: 'delete', meeting });
+      }
     },
     onError: (err: any) => {
       toast({ title: 'Gagal menghapus meeting', description: err.message, variant: 'destructive' });

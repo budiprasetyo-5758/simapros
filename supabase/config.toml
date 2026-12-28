@@ -14,3 +14,15 @@ verify_jwt = true
 
 [functions.send-welcome-email]
 verify_jwt = false
+
+[functions.send-password-reset]
+verify_jwt = false
+
+[functions.google-calendar-oauth]
+verify_jwt = true
+
+[functions.google-calendar-callback]
+verify_jwt = false
+
+[functions.sync-google-calendar-event]
+verify_jwt = true

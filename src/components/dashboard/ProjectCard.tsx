@@ -78,13 +78,21 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
       && project.status === 'approved',
   );
   const quadrant = view?.quadrant ?? null;
+  // Nilai enum dari DB bisa kosong atau di luar mapping (data lokal/legacy).
+  // Lookup aman mencegah crash; elemen hanya dirender jika konfigurasinya ada.
+  const priorityMeta = project.priority ? priorityConfig[project.priority] : undefined;
+  const recommendationMeta = recommendation ? recommendationConfig[recommendation] : undefined;
+  const finalDecisionMeta = finalDecision ? finalDecisionConfig[finalDecision] : undefined;
+  const finalDecisionClass = finalDecision ? finalDecisionClassName[finalDecision] : undefined;
+  const finalDecisionBorder = finalDecision ? finalDecisionBorderColor[finalDecision] : undefined;
+  const quadrantMeta = quadrant ? quadrantConfig[quadrant] : undefined;
+  const progressStatusMeta = project.progress_status ? progressStatusConfig[project.progress_status] : undefined;
+  const ProgressStatusIcon = progressStatusMeta?.icon;
   const cardBorderColor = acceptedDeferredSchedule
     ? finalDecisionBorderColor.approved
-    : finalDecision
-    ? finalDecisionBorderColor[finalDecision]
-    : assessmentUnavailable
+    : finalDecisionBorder ?? (assessmentUnavailable
       ? 'border-muted-foreground/40'
-    : priorityConfig[project.priority].borderColor;
+      : priorityMeta?.borderColor ?? 'border-muted-foreground/40');
 
   const isNavigable = project.status === 'approved' || project.status === 'active';
   const isClickable = Boolean(onClick) || isNavigable;
@@ -119,14 +127,14 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
           )}
           {assessment ? (
             <>
-              {recommendation && (
-                <Badge variant="outline" className={cn('text-xs', recommendationConfig[recommendation].className)}>
-                  Rekomendasi: {recommendationConfig[recommendation].label}
+              {recommendationMeta && (
+                <Badge variant="outline" className={cn('text-xs', recommendationMeta.className)}>
+                  Rekomendasi: {recommendationMeta.label}
                 </Badge>
               )}
-              {finalDecision && (
-                <Badge variant="outline" className={cn('text-xs', finalDecisionClassName[finalDecision])}>
-                  {acceptedDeferredSchedule ? 'Keputusan awal' : 'Keputusan'}: {finalDecisionConfig[finalDecision].label}
+              {finalDecisionMeta && (
+                <Badge variant="outline" className={cn('text-xs', finalDecisionClass)}>
+                  {acceptedDeferredSchedule ? 'Keputusan awal' : 'Keputusan'}: {finalDecisionMeta.label}
                 </Badge>
               )}
               {acceptedDeferredSchedule && (
@@ -134,9 +142,9 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
                   Jadwal diterima pengaju · Masuk portofolio
                 </Badge>
               )}
-              {quadrant && (
-                <Badge variant="outline" className={cn('text-xs', quadrantConfig[quadrant].className)}>
-                  {quadrantConfig[quadrant].label}
+              {quadrantMeta && (
+                <Badge variant="outline" className={cn('text-xs', quadrantMeta.className)}>
+                  {quadrantMeta.label}
                 </Badge>
               )}
             </>
@@ -144,28 +152,22 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
             <Badge variant="outline" className="text-xs bg-muted text-muted-foreground border-muted-foreground/30">
               Snapshot Tier 2 tidak tersedia
             </Badge>
-          ) : (
-            <Badge variant="outline" className={cn('text-xs', priorityConfig[project.priority].className)}>
-              Prioritas lama: {priorityConfig[project.priority].label}
+          ) : priorityMeta ? (
+            <Badge variant="outline" className={cn('text-xs', priorityMeta.className)}>
+              Prioritas lama: {priorityMeta.label}
             </Badge>
-          )}
+          ) : null}
           {!assessment && !assessmentUnavailable && project.is_priority === false && (
             <Badge variant="outline" className="text-xs bg-muted text-muted-foreground border-muted-foreground/20">
               <Clock className="w-3 h-3 mr-1" />
               Keputusan: Jadwal Ditunda
             </Badge>
           )}
-          {(project.status === 'approved' || project.status === 'active') && project.progress_status && (
-            (() => {
-              const config = progressStatusConfig[project.progress_status];
-              const Icon = config.icon;
-              return (
-                <Badge variant="outline" className={cn('text-xs', config.className)}>
-                  <Icon className="w-3 h-3 mr-1" />
-                  {config.label}
-                </Badge>
-              );
-            })()
+          {(project.status === 'approved' || project.status === 'active') && progressStatusMeta && ProgressStatusIcon && (
+            <Badge variant="outline" className={cn('text-xs', progressStatusMeta.className)}>
+              <ProgressStatusIcon className="w-3 h-3 mr-1" />
+              {progressStatusMeta.label}
+            </Badge>
           )}
           {project.project_obstacles?.some(o => !o.is_resolved) && (
             <Badge variant="outline" className="text-xs bg-warning/10 text-warning border-warning/20 animate-pulse">

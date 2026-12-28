@@ -49,14 +49,13 @@ function deliverableLabel(task: GanttTask): string {
   return parseAttachmentUrls(task.deliverable_result).map(attachmentFileName).join(', ');
 }
 
-function detailLine(task: GanttTask) {
-  if (!task.pic) return undefined;
-  return (
-    <span>
-      <strong className="font-semibold text-foreground">PIC:</strong>{' '}
-      <strong className="font-semibold text-foreground">{task.pic}</strong>
-    </span>
-  );
+function detailLine(task: GanttTask): string | undefined {
+  const rest = [
+    task.monev ? `Monev: ${task.monev}` : '',
+    task.problem ? `Kendala: ${task.problem}` : '',
+    deliverableLabel(task) ? `Deliverable: ${deliverableLabel(task)}` : '',
+  ].filter(Boolean);
+  return rest.length ? rest.join(' · ') : undefined;
 }
 
 function taskTooltip(task: GanttTask) {
@@ -176,7 +175,7 @@ export function TimelineGrid({
             >
               <span className="text-[11px] font-semibold text-foreground">Tugas / Fase</span>
               {showDetail && (
-                <span className="text-[10px] text-muted-foreground">PIC</span>
+                <span className="text-[10px] text-muted-foreground">PIC · Monev · Kendala · Deliverable</span>
               )}
             </div>
             <div className="relative" style={{ width: scale.width }}>
@@ -272,6 +271,7 @@ export function TimelineGrid({
                             label={task.name}
                             wbs={task.wbs_number}
                             progress={task.progress}
+                            pic={task.pic}
                             startDate={task.start_date}
                             endDate={task.end_date}
                             scale={scale}
@@ -306,6 +306,7 @@ export function TimelineGrid({
                                 label={subtask.name}
                                 wbs={subtask.wbs_number}
                                 progress={subtask.progress}
+                                pic={subtask.pic}
                                 startDate={subtask.start_date}
                                 endDate={subtask.end_date}
                                 scale={scale}
@@ -347,6 +348,7 @@ export function TimelineGrid({
                     label={task.name}
                     wbs={task.wbs_number}
                     progress={task.progress}
+                    pic={task.pic}
                     startDate={task.start_date}
                     endDate={task.end_date}
                     scale={scale}
@@ -382,6 +384,7 @@ export function TimelineGrid({
                         label={subtask.name}
                         wbs={subtask.wbs_number}
                         progress={subtask.progress}
+                        pic={subtask.pic}
                         startDate={subtask.start_date}
                         endDate={subtask.end_date}
                         scale={scale}

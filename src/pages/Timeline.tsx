@@ -105,11 +105,11 @@ export default function Timeline() {
   const { isSuperAdmin, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
+  const [syncing, setSyncing] = useState(false);
   const [colorMode, setColorMode] = useState<ColorMode>("status_pdca");
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     null,
   );
-  const [syncing, setSyncing] = useState(false);
   const [viewRange, setViewRange] = useState<ViewRange>("month");
   const [viewMode, setViewMode] = useState<ViewMode>("project");
   const [taskStatusFilter, setTaskStatusFilter] = useState<string[]>([]);
@@ -382,32 +382,37 @@ export default function Timeline() {
     enabled: !!selectedProjectId,
   });
 
-  // Sync to Google Calendar
+  // Sync all meetings to the signed-in user's own Google Calendar.
   const handleSync = async () => {
     setSyncing(true);
     try {
       const { data, error } = await supabase.functions.invoke(
-        "sync-google-calendar",
+        "sync-google-calendar-event",
+        { body: { action: "sync_all" } },
       );
       if (error) throw error;
-      const parts = [
-        `${data?.synced || 0}/${data?.total || 0} jadwal meeting berhasil disinkronkan.`,
-      ];
-      if (data?.cleaned > 0) {
-        parts.push(
-          `${data.cleaned} event project lama dibersihkan dari Google Calendar.`,
-        );
+      if (data?.skipped) {
+        toast({
+          title: "Google Calendar belum terhubung",
+          description: "Hubungkan Google Calendar dulu di halaman Profil.",
+          variant: "destructive",
+        });
+        return;
       }
-      if (data?.syncErrors?.length > 0) {
-        parts.push(`${data.syncErrors.length} meeting gagal sync.`);
+      if (!data?.ok) {
+        throw new Error(data?.error || "Gagal menyinkronkan Google Calendar.");
       }
+      const errorCount = data?.errorCount || 0;
+      const firstError = Array.isArray(data?.errors) ? data.errors[0] : null;
       toast({
-        title:
-          data?.syncErrors?.length > 0
-            ? "Sync Selesai (Sebagian Gagal)"
-            : "Sync Berhasil",
-        description: parts.join(" "),
-        variant: data?.syncErrors?.length > 0 ? "destructive" : "default",
+        title: errorCount > 0 ? "Sync Selesai (Sebagian Gagal)" : "Sync Berhasil",
+        description:
+          `${data?.synced || 0}/${data?.total || 0} jadwal meeting berhasil disinkronkan ke Google Calendar Anda.${
+            errorCount > 0
+              ? ` ${errorCount} gagal.${firstError ? ` Contoh: ${firstError}` : ""}`
+              : ""
+          }`,
+        variant: errorCount > 0 ? "destructive" : "default",
       });
     } catch (err: unknown) {
       toast({
@@ -422,20 +427,6 @@ export default function Timeline() {
       setSyncing(false);
     }
   };
-
-  // Fetch Google Calendar URL
-  const { data: calendarUrl } = useQuery({
-    queryKey: ["google-calendar-url"],
-    queryFn: async () => {
-      const { data, error } = await supabase.functions.invoke(
-        "sync-google-calendar",
-        { method: "GET" },
-      );
-      if (error) throw error;
-      return data?.url as string;
-    },
-    enabled: isSuperAdmin,
-  });
 
   // Legend
   const legendItems = useMemo(() => {
@@ -595,7 +586,7 @@ export default function Timeline() {
             </Button>
             <Button variant="outline" className="gap-2" asChild>
               <a
-                href={calendarUrl || "https://calendar.google.com"}
+                href="https://calendar.google.com/calendar/r"
                 target="_blank"
                 rel="noopener noreferrer"
               >

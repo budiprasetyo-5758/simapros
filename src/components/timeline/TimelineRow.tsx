@@ -12,6 +12,7 @@ interface TimelineRowProps {
   label: string;
   wbs?: string;
   progress?: number;
+  pic?: string;
   startDate?: string;
   endDate?: string;
   scale: TimelineScale;
@@ -33,6 +34,7 @@ export const TimelineRow = memo(function TimelineRow({
   label,
   wbs,
   progress = 0,
+  pic,
   startDate,
   endDate,
   scale,
@@ -125,6 +127,9 @@ export const TimelineRow = memo(function TimelineRow({
                   </span>
                 )}
                 <span className="truncate text-xs font-medium text-foreground">{label}</span>
+              </span>
+              <span className="block truncate text-[10px] text-muted-foreground">
+                PIC: <strong className="font-semibold text-foreground">{pic || 'belum ditentukan'}</strong>
               </span>
               {detail && (
                 <span className="block truncate text-[10px] text-muted-foreground">{detail}</span>

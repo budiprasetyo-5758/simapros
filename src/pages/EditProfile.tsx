@@ -5,6 +5,7 @@ import { useProfile } from '@/hooks/useProfile';
 import { useUnitKerja } from '@/hooks/useUnitKerja';
 import { supabase } from '@/integrations/supabase/client';
 import { SimpleLayout } from '@/components/layout/SimpleLayout';
+import { GoogleCalendarCard } from '@/components/GoogleCalendarCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -764,6 +765,13 @@ export default function EditProfile() {
             </form>
           </CardContent>
         </Card>
+
+        {/* Google Calendar Card */}
+        {!isNewUser && (
+          <div className="mt-6">
+            <GoogleCalendarCard />
+          </div>
+        )}
 
         {/* Change Password Card */}
         {!isNewUser && (
