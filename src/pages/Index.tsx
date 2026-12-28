@@ -413,6 +413,7 @@ useEffect(() => {
 
   const activeProjects = filteredProjects.filter((p) => p.status === "approved" || p.status === "active");
   const pendingProjects = filteredProjects.filter((p) => p.status === "pending" || p.status === "pending_creation");
+  const rejectedProjects = filteredProjects.filter((p) => p.status === "rejected");
   const revisionProjects = filteredProjects.filter((p) => p.status === "revision");
   // Keputusan "Ditunda" membutuhkan tanggapan pengaju atas jadwal tindak lanjut.
   const deprioritizedProjects = filteredProjects.filter((p) => p.status === "deprioritized");
@@ -1045,15 +1046,19 @@ useEffect(() => {
                 >
                   <span className="flex items-center gap-1">
                     <span className="inline-block h-2 w-2 rounded-full bg-gray-400" aria-hidden="true" />
-                    Lama
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="inline-block h-2 w-2 rounded-full bg-orange-500" aria-hidden="true" />
-                    Sedang / Pending
+                    Rendah
                   </span>
                   <span className="flex items-center gap-1">
                     <span className="inline-block h-2 w-2 rounded-full bg-blue-800" aria-hidden="true" />
+                    Sedang / Pending
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="inline-block h-2 w-2 rounded-full bg-orange-500" aria-hidden="true" />
                     Tinggi
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="inline-block h-2 w-2 rounded-full bg-purple-600" aria-hidden="true" />
+                    Urgent
                   </span>
                 </div>
               </div>
@@ -1141,6 +1146,28 @@ useEffect(() => {
                   compact
                   editRequestCount={getCount(project.id).total}
                   onClick={isSuperAdmin ? () => setEvaluationProject(project) : undefined}
+                />
+              )}
+            />
+          </div>
+        )}
+
+        {rejectedProjects.length > 0 && (
+          <div className="space-y-4">
+            <h2 className="text-lg font-semibold text-foreground">Proyek Ditolak ({rejectedProjects.length})</h2>
+            <PaginatedProjectGrid
+              projects={rejectedProjects}
+              pageSize={pageSize}
+              resetKey={filterResetKey}
+              className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
+              renderProject={(project) => (
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  compact
+                  editRequestCount={getCount(project.id).total}
+                  rejectedStyle
+                  onClick={() => navigate(`/project/${project.id}`)}
                 />
               )}
             />
