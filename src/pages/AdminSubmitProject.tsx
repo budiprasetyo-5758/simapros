@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FileText, ArrowLeft, Crown } from 'lucide-react';
+import { FileText, ArrowLeft, Crown, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -15,6 +15,7 @@ import { SimpleLayout } from '@/components/layout/SimpleLayout';
 import { validateProjectForm } from '@/lib/validations/project';
 import { supabase } from '@/integrations/supabase/client';
 import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 export default function AdminSubmitProject() {
   const navigate = useNavigate();
   const {
@@ -39,6 +40,9 @@ export default function AdminSubmitProject() {
     loading: picLoading
   } = usePicOptions('project');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [unitDialogOpen, setUnitDialogOpen] = useState(false);
+  const [newUnitName, setNewUnitName] = useState('');
+  const [isAddingUnit, setIsAddingUnit] = useState(false);
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -227,17 +231,20 @@ export default function AdminSubmitProject() {
 
             <div className="space-y-2">
               <Label htmlFor="unit" className="text-base">Unit/Divisi *</Label>
+              <div className="flex flex-col gap-2 sm:flex-row">
               <Select value={formData.unit} onValueChange={value => setFormData(prev => ({
               ...prev,
               unit: value
             }))}>
-                <SelectTrigger className="h-12 text-base">
+                <SelectTrigger className="h-12 text-base sm:flex-1">
                   <SelectValue placeholder="Pilih unit/divisi pemohon" />
                 </SelectTrigger>
                 <SelectContent>
                   {unitKerja.map(unit => <SelectItem key={unit.id} value={unit.name}>{unit.name}</SelectItem>)}
                 </SelectContent>
               </Select>
+              <Button type="button" variant="outline" className="h-12 gap-2" onClick={() => setUnitDialogOpen(true)}><Plus className="w-4 h-4" />Tambah Unit/Divisi</Button>
+              </div>
               {unitKerja.length === 0 && <p className="text-xs text-muted-foreground">
                   Belum ada unit/divisi. Tambahkan lewat menu Master Unit Kerja.
                 </p>}
@@ -287,5 +294,24 @@ export default function AdminSubmitProject() {
           </form>
         </div>
       </div>
+      <Dialog open={unitDialogOpen} onOpenChange={setUnitDialogOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Tambah Unit/Divisi</DialogTitle></DialogHeader>
+          <div className="space-y-2"><Label htmlFor="new-unit-name">Nama Unit/Divisi</Label><Input id="new-unit-name" value={newUnitName} onChange={e => setNewUnitName(e.target.value)} maxLength={100} /></div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setUnitDialogOpen(false)}>Batal</Button>
+            <Button type="button" disabled={!newUnitName.trim() || isAddingUnit} onClick={async () => {
+              setIsAddingUnit(true);
+              const { error } = await supabase.from('unit_kerja').insert({ name: newUnitName.trim() });
+              setIsAddingUnit(false);
+              if (error) { toast({ title: 'Gagal menambah unit/divisi', description: error.message.includes('duplicate') ? 'Nama unit/divisi sudah ada.' : error.message, variant: 'destructive' }); return; }
+              setFormData(prev => ({ ...prev, unit: newUnitName.trim() }));
+              setNewUnitName(''); setUnitDialogOpen(false);
+              toast({ title: 'Berhasil', description: 'Unit/divisi ditambahkan.' });
+              window.location.reload();
+            }}>{isAddingUnit ? 'Menyimpan...' : 'Simpan'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </SimpleLayout>;
 }

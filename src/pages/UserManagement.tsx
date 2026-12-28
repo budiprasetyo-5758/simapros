@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Shield, User, Search, Pencil, Trash2, CheckCircle, XCircle, Mail } from 'lucide-react';
+import { Users, Shield, User, Search, Pencil, Trash2, CheckCircle, XCircle, Mail, Filter, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -71,6 +71,7 @@ export default function UserManagement() {
   const { toast } = useToast();
   
   const [searchQuery, setSearchQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'all' | AppRole>('all');
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
     user: UserWithRole | null;
@@ -107,7 +108,7 @@ export default function UserManagement() {
     return (
       user.name.toLowerCase().includes(query) ||
       user.email.toLowerCase().includes(query)
-    );
+    ) && (roleFilter === 'all' || user.role === roleFilter || (roleFilter === 'project_executor' && user.role === 'admin'));
   });
 
   const handleRoleChange = (user: UserWithRole, newRole: AppRole) => {
@@ -294,16 +295,38 @@ export default function UserManagement() {
         </div>
 
         {/* Search */}
-        <div className="bg-card border border-border rounded-xl p-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-            <Input
-              placeholder="Cari berdasarkan nama atau email..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10"
-            />
+        <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+              <Input
+                placeholder="Cari berdasarkan nama atau email..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-10"
+              />
+            </div>
+            <div className="flex gap-2">
+              <Select value={roleFilter} onValueChange={(value) => setRoleFilter(value as 'all' | AppRole)}>
+                <SelectTrigger className="w-full sm:w-52">
+                  <Filter className="w-4 h-4 mr-2 text-muted-foreground" />
+                  <SelectValue placeholder="Filter role" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Semua Role</SelectItem>
+                  <SelectItem value="super_admin">Super Admin</SelectItem>
+                  <SelectItem value="project_executor">Project Executor</SelectItem>
+                  <SelectItem value="user">User Biasa</SelectItem>
+                </SelectContent>
+              </Select>
+              {(roleFilter !== 'all' || searchQuery) && (
+                <Button variant="outline" onClick={() => { setRoleFilter('all'); setSearchQuery(''); }}>
+                  <X className="w-4 h-4 mr-1" /> Reset
+                </Button>
+              )}
+            </div>
           </div>
+          <p className="text-xs text-muted-foreground">Menampilkan {filteredUsers.length} dari {users.length} pengguna</p>
         </div>
 
         {/* Users Table */}

@@ -119,6 +119,9 @@ export default function MasterPIC() {
             <TabsTrigger value="coresec" className="gap-2">
               <UserCheck className="w-4 h-4" /> Corporate Secretary
             </TabsTrigger>
+            <Button variant="ghost" className="gap-2" onClick={() => navigate('/master-unit-kerja')}>
+              <Building2 className="w-4 h-4" /> Master Unit Kerja
+            </Button>
           </TabsList>
 
           <Card>

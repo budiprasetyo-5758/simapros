@@ -18,6 +18,7 @@ interface ProjectCardProps {
   editRequestCount?: number;
   showObstaclesPreview?: boolean;
   onClick?: () => void;
+  rejectedStyle?: boolean;
 }
 
 type CurrentPriorityAssessmentSnapshot = NonNullable<Project['current_priority_assessment']> & {
@@ -34,7 +35,7 @@ type CurrentPriorityAssessmentSnapshot = NonNullable<Project['current_priority_a
    low: { label: 'Rendah', className: 'bg-muted text-muted-foreground', borderColor: 'border-muted-foreground/30' },
    medium: { label: 'Sedang', className: 'bg-primary/10 text-primary', borderColor: 'border-primary' },
    high: { label: 'Tinggi', className: 'bg-warning/10 text-warning', borderColor: 'border-warning' },
-   urgent: { label: 'Urgent', className: 'bg-destructive/10 text-destructive', borderColor: 'border-destructive' },
+   urgent: { label: 'Urgent', className: 'bg-purple-600/10 text-purple-700', borderColor: 'border-purple-600' },
 };
 
 const progressStatusConfig: Record<ProjectProgressStatus, { label: string; className: string; icon: typeof PlayCircle }> = {
@@ -63,7 +64,7 @@ const finalDecisionBorderColor: Record<PriorityFinalDecision, string> = {
 const getCurrentAssessment = (project: Project): CurrentPriorityAssessmentSnapshot | null =>
   project.current_priority_assessment ?? null;
 
-export function ProjectCard({ project, showAdminNote = true, compact = false, editRequestCount = 0, showObstaclesPreview = false, onClick }: ProjectCardProps) {
+export function ProjectCard({ project, showAdminNote = true, compact = false, editRequestCount = 0, showObstaclesPreview = false, onClick, rejectedStyle = false }: ProjectCardProps) {
   const navigate = useNavigate();
   const assessment = getCurrentAssessment(project);
   const assessmentUnavailable = Boolean(project.current_priority_assessment_id && !assessment);
@@ -102,7 +103,7 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
     <Card 
       className={cn(
          "transition-all border-l-4",
-         cardBorderColor,
+         rejectedStyle ? 'border-destructive/70' : cardBorderColor,
         isClickable && "cursor-pointer hover:shadow-md hover:border-primary/30",
         compact && "aspect-square flex flex-col"
       )}
