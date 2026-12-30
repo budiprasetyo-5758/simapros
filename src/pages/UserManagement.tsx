@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { Users, Shield, User, Search, Pencil, Trash2, CheckCircle, XCircle, Mail, Filter, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -232,6 +232,17 @@ export default function UserManagement() {
   const executorCount = users.filter((u) => u.role === 'admin' || u.role === 'project_executor').length;
   const userCount = users.filter((u) => u.role === 'user').length;
 
+  const isExecutorFilterActive = roleFilter === 'project_executor' || roleFilter === 'admin';
+  const toggleRoleFilter = (target: 'all' | AppRole) => {
+    setRoleFilter((prev) => {
+      if (target === 'all') return 'all';
+      if (target === 'project_executor' && (prev === 'project_executor' || prev === 'admin')) {
+        return 'all';
+      }
+      return prev === target ? 'all' : target;
+    });
+  };
+
   return (
     <SimpleLayout>
       <div className="space-y-6">
@@ -248,50 +259,78 @@ export default function UserManagement() {
 
         {/* Stats */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="bg-card border border-border rounded-xl p-4">
+          <button
+            type="button"
+            aria-pressed={roleFilter === 'all'}
+            onClick={() => toggleRoleFilter('all')}
+            className={`w-full min-h-[44px] cursor-pointer bg-card border rounded-xl p-4 text-left transition-all hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+              roleFilter === 'all' ? 'border-primary ring-2 ring-primary' : 'border-border'
+            }`}
+          >
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-muted">
-                <Users className="w-5 h-5 text-muted-foreground" />
+                <Users className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
               </div>
               <div>
-                <p className="text-2xl font-bold">{users.length}</p>
+                <p className="text-2xl font-bold tabular-nums">{users.length}</p>
                 <p className="text-sm text-muted-foreground">Total</p>
               </div>
             </div>
-          </div>
-          <div className="bg-card border border-border rounded-xl p-4">
+          </button>
+          <button
+            type="button"
+            aria-pressed={roleFilter === 'super_admin'}
+            onClick={() => toggleRoleFilter('super_admin')}
+            className={`w-full min-h-[44px] cursor-pointer bg-card border rounded-xl p-4 text-left transition-all hover:border-destructive/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2 ${
+              roleFilter === 'super_admin' ? 'border-destructive ring-2 ring-destructive' : 'border-border'
+            }`}
+          >
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-destructive/10">
-                <Shield className="w-5 h-5 text-destructive" />
+                <Shield className="w-5 h-5 text-destructive" aria-hidden="true" />
               </div>
               <div>
-                <p className="text-2xl font-bold">{superAdminCount}</p>
+                <p className="text-2xl font-bold tabular-nums">{superAdminCount}</p>
                 <p className="text-sm text-muted-foreground">Super Admin</p>
               </div>
             </div>
-          </div>
-          <div className="bg-card border border-border rounded-xl p-4">
+          </button>
+          <button
+            type="button"
+            aria-pressed={isExecutorFilterActive}
+            onClick={() => toggleRoleFilter('project_executor')}
+            className={`w-full min-h-[44px] cursor-pointer bg-card border rounded-xl p-4 text-left transition-all hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+              isExecutorFilterActive ? 'border-primary ring-2 ring-primary' : 'border-border'
+            }`}
+          >
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-primary/10">
-                <Shield className="w-5 h-5 text-primary" />
+                <Shield className="w-5 h-5 text-primary" aria-hidden="true" />
               </div>
               <div>
-                <p className="text-2xl font-bold">{executorCount}</p>
+                <p className="text-2xl font-bold tabular-nums">{executorCount}</p>
                 <p className="text-sm text-muted-foreground">Project Executor</p>
               </div>
             </div>
-          </div>
-          <div className="bg-card border border-border rounded-xl p-4">
+          </button>
+          <button
+            type="button"
+            aria-pressed={roleFilter === 'user'}
+            onClick={() => toggleRoleFilter('user')}
+            className={`w-full min-h-[44px] cursor-pointer bg-card border rounded-xl p-4 text-left transition-all hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+              roleFilter === 'user' ? 'border-primary ring-2 ring-primary' : 'border-border'
+            }`}
+          >
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-muted">
-                <User className="w-5 h-5 text-muted-foreground" />
+                <User className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
               </div>
               <div>
-                <p className="text-2xl font-bold">{userCount}</p>
+                <p className="text-2xl font-bold tabular-nums">{userCount}</p>
                 <p className="text-sm text-muted-foreground">User Biasa</p>
               </div>
             </div>
-          </div>
+          </button>
         </div>
 
         {/* Search */}
@@ -345,28 +384,34 @@ export default function UserManagement() {
               {filteredUsers.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                    {searchQuery ? 'Tidak ada pengguna yang ditemukan' : 'Belum ada pengguna'}
+                    {searchQuery || roleFilter !== 'all' ? 'Tidak ada pengguna yang ditemukan' : 'Belum ada pengguna'}
                   </TableCell>
                 </TableRow>
               ) : (
                 filteredUsers.map((user) => (
                   <TableRow key={user.id}>
                     <TableCell>
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
+                      <Link
+                        to={`/users/${user.id}`}
+                        title={`Lihat profil ${user.name}`}
+                        className="group flex items-center gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        <div className="w-8 h-8 shrink-0 rounded-full bg-primary/10 flex items-center justify-center transition-colors group-hover:bg-primary/20">
                           {user.role === 'admin' ? (
-                            <Shield className="w-4 h-4 text-primary" />
+                            <Shield className="w-4 h-4 text-primary" aria-hidden="true" />
                           ) : (
-                            <User className="w-4 h-4 text-muted-foreground" />
+                            <User className="w-4 h-4 text-muted-foreground group-hover:text-primary" aria-hidden="true" />
                           )}
                         </div>
                         <div>
-                          <p className="font-medium">{user.name}</p>
+                          <p className="font-medium text-foreground transition-colors group-hover:text-primary group-hover:underline">
+                            {user.name}
+                          </p>
                           {user.id === currentUser?.id && (
                             <Badge variant="outline" className="text-xs">Anda</Badge>
                           )}
                         </div>
-                      </div>
+                      </Link>
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       <div className="flex items-center gap-1">

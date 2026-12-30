@@ -14,6 +14,7 @@ import ManageProjects from "./pages/ManageProjects";
 import ProjectDetail from "./pages/ProjectDetail";
 import GanttFullscreen from "./pages/GanttFullscreen";
 import UserManagement from "./pages/UserManagement";
+import UserProfile from "./pages/UserProfile";
 import EditProfile from "./pages/EditProfile";
 import EditRequestsQueue from "./pages/EditRequestsQueue";
 import AdminSubmitProject from "./pages/AdminSubmitProject";
@@ -58,6 +59,7 @@ const App = () => (
             <Route path="/project/:id" element={<ProjectDetail />} />
             <Route path="/project/:id/gantt" element={<GanttFullscreen />} />
             <Route path="/users" element={<UserManagement />} />
+            <Route path="/users/:id" element={<UserProfile />} />
             <Route path="/profile" element={<EditProfile />} />
             <Route path="/edit-requests" element={<EditRequestsQueue />} />
             <Route path="/admin-submit" element={<AdminSubmitProject />} />
