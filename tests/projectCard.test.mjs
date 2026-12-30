@@ -70,3 +70,40 @@ test('prioritas dan relasi penilaian tidak valid tidak membuat kartu crash', () 
   }));
   assert.match(html, /Proyek Uji/);
 });
+
+test('kartu proyek ditolak menampilkan catatan penolakan dari final_decision_note', () => {
+  const html = renderCard(project({
+    status: 'rejected',
+    admin_note: 'Catatan lama',
+    project_obstacles: [{ id: 'o1', note: 'Kendala internal', is_resolved: false }],
+    current_priority_assessment: {
+      id: 'a1',
+      calculated_recommendation: 'no_go',
+      final_decision: 'rejected',
+      final_decision_note: 'Anggaran tahun ini belum tersedia.',
+    },
+  }));
+  assert.match(html, /Catatan Penolakan/);
+  assert.match(html, /Anggaran tahun ini belum tersedia\./);
+  assert.doesNotMatch(html, /Kendala internal/);
+  assert.doesNotMatch(html, /Belum ada kendala proyek/);
+});
+
+test('kartu proyek ditolak memakai admin_note bila final_decision_note kosong', () => {
+  const html = renderCard(project({
+    status: 'rejected',
+    admin_note: 'Duplikasi dengan sistem yang sudah berjalan.',
+  }));
+  assert.match(html, /Catatan Penolakan/);
+  assert.match(html, /Duplikasi dengan sistem yang sudah berjalan\./);
+});
+
+test('kartu proyek ditolak tanpa catatan menampilkan fallback penolakan', () => {
+  const html = renderCard(project({
+    status: 'rejected',
+    admin_note: undefined,
+    current_priority_assessment: null,
+  }));
+  assert.match(html, /Belum ada catatan penolakan/);
+  assert.doesNotMatch(html, /Belum ada kendala proyek/);
+});

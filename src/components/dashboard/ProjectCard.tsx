@@ -27,6 +27,8 @@ type CurrentPriorityAssessmentSnapshot = NonNullable<Project['current_priority_a
   calculated_recommendation?: PriorityRecommendation | null;
   recommendation?: PriorityRecommendation | null;
   final_decision?: PriorityFinalDecision | null;
+  final_decision_note?: string | null;
+  override_reason?: string | null;
   priority_quadrant?: PriorityQuadrant | null;
   quadrant?: PriorityQuadrant | null;
 };
@@ -93,6 +95,14 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
     : finalDecisionBorder ?? (assessmentUnavailable
       ? 'border-muted-foreground/40'
       : priorityMeta?.borderColor ?? 'border-muted-foreground/40');
+
+  const isRejectedCard = rejectedStyle || project.status === 'rejected';
+  const rejectionNote = (
+    assessment?.final_decision_note?.trim()
+    || project.admin_note?.trim()
+    || assessment?.override_reason?.trim()
+    || ''
+  );
 
   const isNavigable = project.status === 'approved' || project.status === 'active';
   const isClickable = Boolean(onClick) || isNavigable;
@@ -169,7 +179,7 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
               {progressStatusMeta.label}
             </Badge>
           )}
-          {project.project_obstacles?.some(o => !o.is_resolved) && (
+          {!isRejectedCard && project.project_obstacles?.some(o => !o.is_resolved) && (
             <Badge variant="outline" className="text-xs bg-warning/10 text-warning border-warning/20 animate-pulse">
               <AlertTriangle className="w-3 h-3 mr-1" />
               Kendala
@@ -200,7 +210,23 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
             </div>
           </div>
         )}
-        {project.project_obstacles && project.project_obstacles.length > 0 ? (
+        {isRejectedCard ? (
+          rejectionNote ? (
+            <div className="mb-3 border-l-2 border-destructive/50 pl-2.5 text-xs">
+              <p className="font-medium text-red-700 dark:text-red-400">Catatan Penolakan</p>
+              <p className={cn("text-muted-foreground leading-snug", compact ? "line-clamp-2" : "line-clamp-3")}>
+                {rejectionNote}
+              </p>
+            </div>
+          ) : (
+            <p className={cn(
+              "text-muted-foreground text-xs mb-3 italic opacity-75",
+              compact ? "line-clamp-2" : "line-clamp-1"
+            )}>
+              Belum ada catatan penolakan
+            </p>
+          )
+        ) : project.project_obstacles && project.project_obstacles.length > 0 ? (
           <ul className={cn(
             "text-muted-foreground text-xs mb-3 space-y-0",
             compact ? "line-clamp-3" : ""
@@ -265,7 +291,7 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
         </div>
 
          {/* Obstacles Preview */}
-         {showObstaclesPreview && project.project_obstacles && project.project_obstacles.length > 0 && !compact && (
+         {showObstaclesPreview && !isRejectedCard && project.project_obstacles && project.project_obstacles.length > 0 && !compact && (
            <div className="mt-4 p-3 rounded-lg text-sm bg-warning/5 border border-warning/20">
              <p className="font-medium mb-1 flex items-center gap-1 text-warning">
                <AlertTriangle className="w-4 h-4" />
