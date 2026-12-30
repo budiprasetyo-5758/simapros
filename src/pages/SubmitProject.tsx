@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FileText, ArrowLeft, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { useMasterProyek } from '@/hooks/useMasterProyek';
 import { useUnitKerja } from '@/hooks/useUnitKerja';
 import { useToast } from '@/hooks/use-toast';
 import { useProjectDraft } from '@/hooks/useProjectDraft';
+import { ProjectDraftList } from '@/components/project/ProjectDraftList';
 import { SimpleLayout } from '@/components/layout/SimpleLayout';
 import { validateProjectForm } from '@/lib/validations/project';
 import { supabase } from '@/integrations/supabase/client';
@@ -25,14 +26,27 @@ export default function SubmitProject() {
   const { unitKerja, loading: unitLoading } = useUnitKerja();
   const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isEditingForm, setIsEditingForm] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
 
   // Get user's unit kerja name
   const userUnitKerja = unitKerja.find(u => u.id === profile?.unit_kerja_id);
 
   const {
-    formData: draftFields, setFormData, attachmentFile, setAttachmentFile,
-    isDraftLoading, isSavingDraft, saveDraft, clearDraft,
+    formData: draftFields,
+    setFormData,
+    attachmentFile,
+    setAttachmentFile,
+    drafts,
+    activeDraftId,
+    isDraftLoading,
+    isSavingDraft,
+    deletingDraftId,
+    saveDraft,
+    loadDraft,
+    startNewDraft,
+    deleteDraft,
+    clearDraft,
   } = useProjectDraft(user?.id, 'submission', () => ({
     title: '',
     description: '',
@@ -192,16 +206,56 @@ export default function SubmitProject() {
     );
   }
 
+  const showingDraftList = drafts.length > 0 && !isEditingForm;
+
+  const handleSaveDraft = async () => {
+    const saved = await saveDraft();
+    if (saved) setIsEditingForm(false);
+  };
+
+  if (showingDraftList) {
+    return (
+      <SimpleLayout>
+        <ProjectDraftList
+          heading="Ajukan Proyek Baru"
+          subheading="Pilih draft untuk melanjutkan pengajuan, atau klik tombol + untuk membuat pengajuan baru."
+          drafts={drafts}
+          deletingDraftId={deletingDraftId}
+          mapDraft={(draft) => ({
+            id: draft.id,
+            title: draft.formData.title,
+            subtitle: masterProyek.find((mp) => mp.id === draft.formData.master_proyek_id)?.name,
+            description: draft.formData.description,
+            attachmentName: draft.attachmentFile?.name,
+            updatedAt: draft.updatedAt,
+          })}
+          onBack={() => navigate('/')}
+          onLoadDraft={(draftId) => {
+            setErrors({});
+            loadDraft(draftId);
+            setIsEditingForm(true);
+          }}
+          onDeleteDraft={deleteDraft}
+          onStartNewDraft={() => {
+            setErrors({});
+            startNewDraft();
+            setIsEditingForm(true);
+          }}
+        />
+      </SimpleLayout>
+    );
+  }
+
   return (
     <SimpleLayout>
       <div className="max-w-2xl mx-auto">
         <Button
           variant="ghost"
-          onClick={() => navigate('/')}
+          onClick={() => (drafts.length > 0 ? setIsEditingForm(false) : navigate('/'))}
           className="mb-6"
         >
           <ArrowLeft className="w-4 h-4 mr-2" />
-          Kembali ke Dashboard
+          {drafts.length > 0 ? 'Kembali ke Draft' : 'Kembali ke Dashboard'}
         </Button>
 
         <div className="bg-card border border-border rounded-2xl p-6 md:p-8 shadow-sm">
@@ -395,10 +449,10 @@ export default function SubmitProject() {
               >
                 {isSubmitting ? 'Mengirim...' : 'Ajukan Proyek'}
               </Button>
-              <Button type="button" variant="outline" onClick={saveDraft} disabled={isSubmitting || isSavingDraft} className="h-12">
-                {isSavingDraft ? 'Menyimpan Draft...' : 'Simpan Draft'}
+              <Button type="button" variant="outline" onClick={handleSaveDraft} disabled={isSubmitting || isSavingDraft} className="h-12">
+                {isSavingDraft ? 'Menyimpan Draft...' : activeDraftId ? 'Perbarui Draft' : 'Simpan Draft'}
               </Button>
-              <Button type="button" variant="outline" onClick={() => navigate('/')} className="h-12">
+              <Button type="button" variant="outline" onClick={() => (drafts.length > 0 ? setIsEditingForm(false) : navigate('/'))} className="h-12">
                 Batal
               </Button>
             </div>

@@ -13,6 +13,7 @@ import { useMasterProyek } from '@/hooks/useMasterProyek';
 import { useUnitKerja } from '@/hooks/useUnitKerja';
 import { useToast } from '@/hooks/use-toast';
 import { useProjectDraft } from '@/hooks/useProjectDraft';
+import { ProjectDraftList } from '@/components/project/ProjectDraftList';
 import { SimpleLayout } from '@/components/layout/SimpleLayout';
 import { validateProjectForm } from '@/lib/validations/project';
 import { supabase } from '@/integrations/supabase/client';
@@ -41,11 +42,23 @@ export default function AdminSubmitProject() {
     loading: picLoading
   } = usePicOptions('project');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isEditingForm, setIsEditingForm] = useState(false);
   const [unitDialogOpen, setUnitDialogOpen] = useState(false);
   const [newUnitName, setNewUnitName] = useState('');
   const [isAddingUnit, setIsAddingUnit] = useState(false);
   const {
-    formData, setFormData, isDraftLoading, isSavingDraft, saveDraft, clearDraft,
+    formData,
+    setFormData,
+    drafts,
+    activeDraftId,
+    isDraftLoading,
+    isSavingDraft,
+    deletingDraftId,
+    saveDraft,
+    loadDraft,
+    startNewDraft,
+    deleteDraft,
+    clearDraft,
   } = useProjectDraft(isSuperAdmin ? user?.id : undefined, 'admin', () => ({
     title: '',
     description: '',
@@ -149,11 +162,59 @@ export default function AdminSubmitProject() {
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
       </div>;
   }
+
+  const showingDraftList = drafts.length > 0 && !isEditingForm;
+
+  const handleSaveDraft = async () => {
+    const saved = await saveDraft();
+    if (saved) setIsEditingForm(false);
+  };
+
+  if (showingDraftList) {
+    return (
+      <SimpleLayout>
+        <ProjectDraftList
+          heading="Pengajuan Proyek (Admin)"
+          subheading="Pilih draft untuk melanjutkan, atau klik tombol + untuk membuat pengajuan baru."
+          drafts={drafts}
+          deletingDraftId={deletingDraftId}
+          mapDraft={(draft) => {
+            const categoryName = masterProyek.find((mp) => mp.id === draft.formData.master_proyek_id)?.name;
+            const subtitleParts = [categoryName, draft.formData.unit].filter(Boolean);
+            return {
+              id: draft.id,
+              title: draft.formData.title,
+              subtitle: subtitleParts.join(' · ') || undefined,
+              description: draft.formData.description,
+              updatedAt: draft.updatedAt,
+            };
+          }}
+          onBack={() => navigate('/')}
+          onLoadDraft={(draftId) => {
+            setErrors({});
+            loadDraft(draftId);
+            setIsEditingForm(true);
+          }}
+          onDeleteDraft={deleteDraft}
+          onStartNewDraft={() => {
+            setErrors({});
+            startNewDraft();
+            setIsEditingForm(true);
+          }}
+        />
+      </SimpleLayout>
+    );
+  }
+
   return <SimpleLayout>
       <div className="max-w-2xl mx-auto">
-        <Button variant="ghost" onClick={() => navigate('/')} className="mb-6">
+        <Button
+          variant="ghost"
+          onClick={() => (drafts.length > 0 ? setIsEditingForm(false) : navigate('/'))}
+          className="mb-6"
+        >
           <ArrowLeft className="w-4 h-4 mr-2" />
-          Kembali ke Dashboard
+          {drafts.length > 0 ? 'Kembali ke Draft' : 'Kembali ke Dashboard'}
         </Button>
 
         <div className="bg-card border border-border rounded-2xl p-6 md:p-8 shadow-sm">
@@ -289,10 +350,10 @@ export default function AdminSubmitProject() {
               <Button type="submit" className="h-12 sm:flex-1" disabled={isSubmitting || isSavingDraft}>
                 {isSubmitting ? 'Menyimpan...' : 'Buat & Evaluasi'}
               </Button>
-              <Button type="button" variant="outline" onClick={saveDraft} disabled={isSubmitting || isSavingDraft} className="h-12">
-                {isSavingDraft ? 'Menyimpan Draft...' : 'Simpan Draft'}
+              <Button type="button" variant="outline" onClick={handleSaveDraft} disabled={isSubmitting || isSavingDraft} className="h-12">
+                {isSavingDraft ? 'Menyimpan Draft...' : activeDraftId ? 'Perbarui Draft' : 'Simpan Draft'}
               </Button>
-              <Button type="button" variant="outline" onClick={() => navigate('/')} className="h-12">
+              <Button type="button" variant="outline" onClick={() => (drafts.length > 0 ? setIsEditingForm(false) : navigate('/'))} className="h-12">
                 Batal
               </Button>
             </div>
