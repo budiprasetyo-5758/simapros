@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useProjects } from "@/hooks/useProjects";
 import { useMasterProyek } from "@/hooks/useMasterProyek";
 import { useEditRequestCounts } from "@/hooks/useEditRequestCounts";
-import { FileText, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Share2, Link2, Copy, Check, X, Clock, Info, LoaderCircle } from "lucide-react";
+import { FileText, FolderKanban, PlayCircle, PauseCircle, CheckCircle2, XCircle, AlertTriangle, Search, ListTodo, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Share2, Link2, Copy, Check, X, Clock, Info, LoaderCircle } from "lucide-react";
 import { ProjectActivityChart } from "@/components/dashboard/ProjectActivityChart";
 import { DashboardTodoList } from "@/components/dashboard/DashboardTodoList";
 import { DashboardDateFilter } from "@/components/dashboard/DashboardDateFilter";
@@ -394,8 +394,10 @@ useEffect(() => {
     ? filteredProjects
     : filteredProjects.filter(p => p.pic === picFilter);
 
-  // Apply progress status filter (only for approved/active projects)
-  if (progressFilter !== "all") {
+  // Apply progress/rejected status filter
+  if (progressFilter === "rejected") {
+    filteredProjects = filteredProjects.filter((p) => p.status === "rejected");
+  } else if (progressFilter !== "all") {
     filteredProjects = filteredProjects.filter(p =>
       (p.status === 'approved' || p.status === 'active') &&
       p.progress_status === progressFilter
@@ -424,7 +426,8 @@ useEffect(() => {
   );
   // Section tetap tampil saat filter tanggal aktif agar tombol kalender tidak hilang.
   const showActiveProjectsSection =
-    activeProjects.length > 0 || (dateFilter.mode !== "all" && hasBaseActiveProjects);
+    progressFilter !== "rejected" &&
+    (activeProjects.length > 0 || (dateFilter.mode !== "all" && hasBaseActiveProjects));
 
   // Progress status counts - computed from dateFilteredProjects (NOT filteredProjects) so counts stay stable
   const approvedActiveUnfiltered = dateFilteredProjects.filter(p => p.status === 'approved' || p.status === 'active');
@@ -867,8 +870,8 @@ useEffect(() => {
           />
         </div>
 
-        {/* Stats Cards - Total + Progress Status */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        {/* Stats Cards - Total + Progress Status + Rejected */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <Card
             className={`cursor-pointer transition-all ${progressFilter === "all" ? "ring-2 ring-primary" : ""}`}
             onClick={() => setProgressFilter("all")}
@@ -937,6 +940,20 @@ useEffect(() => {
               </div>
             </CardContent>
           </Card>
+          <button
+            type="button"
+            aria-pressed={progressFilter === "rejected"}
+            onClick={() => setProgressFilter(progressFilter === "rejected" ? "all" : "rejected")}
+            className={`flex w-full min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 py-2.5 text-left text-card-foreground shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive ${progressFilter === "rejected" ? "ring-2 ring-destructive" : ""}`}
+          >
+            <XCircle className="w-6 h-6 shrink-0 text-destructive" aria-hidden="true" />
+            <div>
+              <div className="text-xl font-semibold leading-tight">
+                {stats.rejected}
+              </div>
+              <div className="text-xs text-muted-foreground">Ditolak</div>
+            </div>
+          </button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -1178,16 +1195,22 @@ useEffect(() => {
           <div className="bg-card border border-border rounded-2xl p-12 text-center">
             <FileText className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
             <h3 className="text-lg font-semibold">
-              {dateFilter.mode !== "all" ? "Tidak Ada Proyek pada Periode Ini" : "Belum Ada Proyek"}
+              {progressFilter === "rejected"
+                ? "Tidak Ada Proyek Ditolak"
+                : dateFilter.mode !== "all"
+                  ? "Tidak Ada Proyek pada Periode Ini"
+                  : "Belum Ada Proyek"}
             </h3>
             <p className="text-muted-foreground mt-1">
-              {dateFilter.mode !== "all"
-                ? "Ubah atau hapus filter tanggal untuk melihat proyek lain."
-                : isSuperAdmin
-                  ? "Belum ada proyek yang diajukan."
-                  : "Mulai ajukan inisiatif strategis pertama Anda."}
+              {progressFilter === "rejected"
+                ? "Pilih Total Proyek untuk kembali melihat proyek lainnya."
+                : dateFilter.mode !== "all"
+                  ? "Ubah atau hapus filter tanggal untuk melihat proyek lain."
+                  : isSuperAdmin
+                    ? "Belum ada proyek yang diajukan."
+                    : "Mulai ajukan inisiatif strategis pertama Anda."}
             </p>
-            {isRegularUser && dateFilter.mode === "all" && (
+            {isRegularUser && dateFilter.mode === "all" && progressFilter !== "rejected" && (
               <Button onClick={() => navigate("/submit")} className="mt-4">
                 Ajukan Proyek
               </Button>
