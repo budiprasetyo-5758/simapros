@@ -1,3 +1,4 @@
+import { canEditSubmission } from '@/lib/projectStatus';
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Edit3, ArrowLeft } from 'lucide-react';
@@ -5,12 +6,28 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { supabase } from '@/integrations/supabase/client';
+import { MAX_ATTACHMENT_FILE_BYTES, uploadAttachmentFiles } from '@/lib/attachmentUpload';
 import { useAuth } from '@/hooks/useAuth';
 import { useProjects } from '@/hooks/useProjects';
 import { useToast } from '@/hooks/use-toast';
 import { SimpleLayout } from '@/components/layout/SimpleLayout';
 import { validateProjectForm } from '@/lib/validations/project';
+
+const attachmentBucket = 'project-attachments';
+const attachmentTypes = /\.(pdf|docx?|xlsx?|pptx?)$/i;
+
+async function removeStoredAttachment(url: string, userId: string) {
+  const bucket = supabase.storage.from(attachmentBucket);
+  const prefix = bucket.getPublicUrl(userId).data.publicUrl + '/';
+  if (!url.startsWith(prefix)) return;
+
+  const fileName = url.slice(prefix.length);
+  if (!/^[a-z0-9][\w.-]*$/i.test(fileName)) return;
+
+  const { error } = await bucket.remove([`${userId}/${fileName}`]);
+  if (error) throw error;
+}
 
 export default function EditProject() {
   const navigate = useNavigate();
@@ -19,6 +36,7 @@ export default function EditProject() {
   const { projects, resubmitProject, loading: projectsLoading } = useProjects();
   const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [attachmentChange, setAttachmentChange] = useState<File | null>();
 
   const project = projects.find(p => p.id === id);
 
@@ -40,6 +58,7 @@ export default function EditProject() {
 
   useEffect(() => {
     if (project) {
+      setAttachmentChange(undefined);
       setFormData({
         title: project.title,
         description: project.description,
@@ -69,11 +88,12 @@ export default function EditProject() {
     );
   }
 
-  if (project.status !== 'revision') {
+  const isRevision = project.status === 'revision';
+  if (!user || !canEditSubmission(project, user.id)) {
     return (
       <SimpleLayout>
         <div className="text-center py-12">
-          <p className="text-muted-foreground">Hanya proyek dengan status Revisi yang dapat diedit</p>
+          <p className="text-muted-foreground">{project.review_started_at ? 'Pengajuan sedang direview.' : 'Pengajuan ini tidak dapat diedit.'}</p>
           <Button onClick={() => navigate('/')} className="mt-4">Kembali ke Dashboard</Button>
         </div>
       </SimpleLayout>
@@ -82,6 +102,7 @@ export default function EditProject() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     
     const validation = validateProjectForm(formData);
     
@@ -93,28 +114,48 @@ export default function EditProject() {
     setErrors({});
     setIsSubmitting(true);
     
-    const validatedData = validation.data!;
-    const result = await resubmitProject(project.id, {
-      title: validatedData.title,
-      description: validatedData.description,
-      unit: validatedData.unit,
-      start_date: validatedData.start_date,
-      end_date: validatedData.end_date,
-    });
-    setIsSubmitting(false);
+    try {
+      const validatedData = validation.data!;
+      const attachmentUrl = attachmentChange instanceof File
+        ? (await uploadAttachmentFiles(attachmentBucket, [attachmentChange], user.id))[0]
+        : attachmentChange;
+      const result = await resubmitProject(project, {
+        title: validatedData.title,
+        description: validatedData.description,
+        unit: validatedData.unit ?? '',
+        start_date: validatedData.start_date,
+        end_date: validatedData.end_date,
+        attachment_url: attachmentUrl,
+      });
 
-    if (result.success) {
+      if (!result.success) {
+        // These errors confirm the server never saved the new attachment.
+        if (attachmentUrl && (result.code === 'P0001' || result.code === 'PGRST202')) {
+          await removeStoredAttachment(attachmentUrl, user.id).catch(console.error);
+        }
+        throw new Error(result.error);
+      }
+
+      if (attachmentChange !== undefined && project.attachment_url) {
+        try {
+          await removeStoredAttachment(project.attachment_url, user.id);
+        } catch {
+          toast({ title: 'Lampiran diperbarui', description: 'File lama belum berhasil dihapus dari penyimpanan.' });
+        }
+      }
       toast({
-        title: 'Pengajuan Kembali Berhasil',
-        description: 'Inisiatif Anda telah dikirim ulang dan menunggu approval.',
+        title: isRevision ? 'Pengajuan Kembali Berhasil' : 'Pengajuan Diperbarui',
+        description: 'Pengajuan Anda menunggu evaluasi.',
       });
       navigate('/');
-    } else {
+    } catch (error) {
       toast({
-        title: 'Gagal Mengajukan',
-        description: 'Terjadi kesalahan. Silakan coba lagi.',
+        title: 'Gagal menyimpan pengajuan',
+        description: error instanceof Error && error.message ? error.message : 'Terjadi kesalahan. Silakan coba lagi.',
         variant: 'destructive',
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -124,6 +165,7 @@ export default function EditProject() {
         <Button 
           variant="ghost" 
           onClick={() => navigate('/')}
+          disabled={isSubmitting}
           className="mb-6"
         >
           <ArrowLeft className="w-4 h-4 mr-2" />
@@ -144,8 +186,8 @@ export default function EditProject() {
               <Edit3 className="w-6 h-6 text-revision" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-card-foreground">Edit & Ajukan Kembali</h1>
-              <p className="text-muted-foreground">Perbaiki proposal sesuai catatan admin</p>
+              <h1 className="text-2xl font-bold text-card-foreground">{isRevision ? 'Edit & Ajukan Kembali' : 'Edit Pengajuan'}</h1>
+              <p className="text-muted-foreground">{isRevision ? 'Perbaiki proposal sesuai catatan admin' : 'Perbarui pengajuan sebelum review dimulai'}</p>
             </div>
           </div>
 
@@ -218,11 +260,58 @@ export default function EditProject() {
               <p className="text-xs text-muted-foreground">{formData.description.length}/5000 karakter</p>
             </div>
 
+            <div className="space-y-3 rounded-lg border p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="submission-attachment">File User Requirement & Dokumen Pendukung</Label>
+                {attachmentChange !== undefined && (
+                  <Button type="button" variant="ghost" size="sm" disabled={isSubmitting} onClick={() => setAttachmentChange(undefined)}>
+                    Urungkan Perubahan File
+                  </Button>
+                )}
+              </div>
+              {attachmentChange instanceof File ? (
+                <p className="break-all text-sm">{attachmentChange.name}</p>
+              ) : attachmentChange === null ? (
+                <p className="text-sm text-muted-foreground">Lampiran akan dihapus saat perubahan disimpan.</p>
+              ) : project.attachment_url ? (
+                <a className="text-sm text-primary underline" href={project.attachment_url} target="_blank" rel="noopener noreferrer">
+                  Buka File Saat Ini
+                </a>
+              ) : (
+                <p className="text-sm text-muted-foreground">Belum ada lampiran.</p>
+              )}
+              <Input
+                id="submission-attachment"
+                type="file"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
+                disabled={isSubmitting}
+                onChange={event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (!file) return;
+                  if (!attachmentTypes.test(file.name) || file.size > MAX_ATTACHMENT_FILE_BYTES) {
+                    toast({
+                      title: 'Lampiran tidak valid',
+                      description: 'Pilih file PDF, DOC, DOCX, XLS, XLSX, PPT, atau PPTX dengan ukuran maksimal 10 MB.',
+                      variant: 'destructive',
+                    });
+                    return;
+                  }
+                  setAttachmentChange(file);
+                }}
+              />
+              {project.attachment_url && attachmentChange !== null && (
+                <Button type="button" variant="outline" size="sm" disabled={isSubmitting} onClick={() => setAttachmentChange(null)}>
+                  Hapus Lampiran
+                </Button>
+              )}
+            </div>
+
             <div className="flex gap-4 pt-4">
               <Button type="submit" className="flex-1 h-12 text-base" disabled={isSubmitting}>
-                {isSubmitting ? 'Mengirim...' : 'Ajukan Kembali'}
+                {isSubmitting ? 'Mengirim...' : isRevision ? 'Ajukan Kembali' : 'Simpan Perubahan'}
               </Button>
-              <Button type="button" variant="outline" onClick={() => navigate('/')} className="h-12">
+              <Button type="button" variant="outline" onClick={() => navigate('/')} className="h-12" disabled={isSubmitting}>
                 Batal
               </Button>
             </div>

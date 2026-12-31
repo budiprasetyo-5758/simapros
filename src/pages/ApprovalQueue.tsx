@@ -1,3 +1,4 @@
+import { ProjectSubmissionStatus } from '@/components/project/ProjectSubmissionStatus';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ClipboardList, CheckCircle, Search, AlertTriangle, Eye, Filter, Clock } from 'lucide-react';
@@ -24,7 +25,7 @@ import { cn } from '@/lib/utils';
 export default function ApprovalQueue() {
   const navigate = useNavigate();
   const { user, loading: authLoading, isSuperAdmin } = useAuth();
-  const { projects, updateProjectStatus, recordPriorityAssessment, loading: projectsLoading } = useProjects();
+  const { projects, updateProjectStatus, recordPriorityAssessment, updateReviewState, loading: projectsLoading } = useProjects({ pollReviews: true });
   const { masterProyek } = useMasterProyek();
   const { toast } = useToast();
   const [search, setSearch] = useState('');
@@ -166,6 +167,7 @@ export default function ApprovalQueue() {
                 <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                   <div className="flex-1">
                     <div className="flex items-center gap-2 mb-2 flex-wrap">
+                      <ProjectSubmissionStatus project={project} />
                       {getMasterProyekName(project.master_proyek_id) && (
                         <Badge variant="secondary" className="text-xs font-semibold">
                           {getMasterProyekName(project.master_proyek_id)}
@@ -214,7 +216,7 @@ export default function ApprovalQueue() {
                       onClick={() => handleOpenEvaluation(project)}
                     >
                       <Eye className="w-5 h-5" />
-                      Evaluasi
+                      {project.review_started_at ? 'Lanjutkan Evaluasi' : 'Evaluasi'}
                     </Button>
                   </div>
                 </div>
@@ -326,11 +328,13 @@ export default function ApprovalQueue() {
 
       {/* Evaluation Dialog */}
       <ProjectEvaluationDialog
+        key={selectedProject?.id}
         project={selectedProject}
         open={isEvaluationOpen}
         onClose={handleCloseEvaluation}
         onPriorityDecision={handlePriorityDecision}
         onRevision={handleRevision}
+        onReviewChange={updateReviewState}
       />
     </SimpleLayout>
   );

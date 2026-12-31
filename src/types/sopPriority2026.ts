@@ -94,6 +94,7 @@ export interface SopAssessmentSubmission {
 }
 
 export interface SopAssessmentDecisionPayload {
+  reviewStartedAt?: string | null;
   assessment: SopAssessmentSubmission;
   editedData: {
     title: string;

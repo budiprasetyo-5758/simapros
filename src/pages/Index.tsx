@@ -1,3 +1,4 @@
+import { canEditSubmission } from '@/lib/projectStatus';
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { SimpleLayout } from "@/components/layout/SimpleLayout";
@@ -192,7 +193,8 @@ export default function Index() {
     reorderProjects,
     recordPriorityAssessment,
     updateProjectStatus,
-  } = useProjects();
+    updateReviewState,
+  } = useProjects({ pollReviews: true });
   const { masterProyek } = useMasterProyek();
   const { activePicOptions } = usePicOptions('project');
   const { getCount, pendingStatusByProject, refetch: refetchEditRequestCounts } = useEditRequestCounts();
@@ -414,9 +416,11 @@ useEffect(() => {
   };
 
   const activeProjects = filteredProjects.filter((p) => p.status === "approved" || p.status === "active");
-  const pendingProjects = filteredProjects.filter((p) => p.status === "pending" || p.status === "pending_creation");
+  const pendingProjects = filteredProjects.filter((p) =>
+    (p.status === "pending" || p.status === "pending_creation")
+    && (!isProjectExecutor || p.requester_id === user?.id));
   const rejectedProjects = filteredProjects.filter((p) => p.status === "rejected");
-  const revisionProjects = filteredProjects.filter((p) => p.status === "revision");
+  const revisionProjects = filteredProjects.filter((p) => p.status === "revision" && p.requester_id === user?.id);
   // Keputusan "Ditunda" membutuhkan tanggapan pengaju atas jadwal tindak lanjut.
   const deprioritizedProjects = filteredProjects.filter((p) => p.status === "deprioritized");
 
@@ -636,6 +640,9 @@ useEffect(() => {
   if (isProjectExecutor && !isSuperAdmin) {
     // Dipakai filter alert task di bawah papan.
     const executorVisibleProjects = activeProjects;
+    const ownSubmissions = projects.filter(project =>
+      project.requester_id === user.id && ['pending', 'revision', 'rejected'].includes(project.status)
+      && project.title.toLowerCase().includes(searchQuery.trim().toLowerCase()));
 
     return (
       <SimpleLayout>
@@ -699,6 +706,26 @@ useEffect(() => {
               onReorder={handleReorderProjects}
             />
           </div>
+
+          {ownSubmissions.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-semibold">Pengajuan Saya</h2>
+              <PaginatedProjectGrid
+                projects={ownSubmissions}
+                pageSize={pageSize}
+                resetKey={filterResetKey}
+                className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
+                renderProject={project => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    compact
+                    onClick={canEditSubmission(project, user.id) ? () => navigate(`/edit/${project.id}`) : undefined}
+                  />
+                )}
+              />
+            </section>
+          )}
 
           {/* Overdue Tasks Alert */}
           {(() => {
@@ -973,7 +1000,7 @@ useEffect(() => {
           </Button>
         )}
 
-        {isRegularUser && revisionProjects.length > 0 && (
+        {revisionProjects.length > 0 && (
           <div className="space-y-4">
             <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 text-revision" />
@@ -985,21 +1012,13 @@ useEffect(() => {
               resetKey={filterResetKey}
               className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
               renderProject={(project) => (
-                <div key={project.id}>
-                  <ProjectCard
-                    project={project}
-                    compact
-                    editRequestCount={getCount(project.id).total}
-                  />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => navigate(`/edit/${project.id}`)}
-                    className="mt-2 w-full text-revision border-revision/30 hover:bg-revision/10"
-                  >
-                    Edit & Ajukan Kembali
-                  </Button>
-                </div>
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  compact
+                  editRequestCount={getCount(project.id).total}
+                  onClick={canEditSubmission(project, user?.id) ? () => navigate(`/edit/${project.id}`) : undefined}
+                />
               )}
             />
           </div>
@@ -1146,8 +1165,7 @@ useEffect(() => {
           </div>
         )}
 
-        {/* Only show pending projects to users and super admins */}
-        {(isSuperAdmin || isRegularUser) && pendingProjects.length > 0 && (
+        {pendingProjects.length > 0 && (
           <div className="space-y-4">
             <h2 className="text-lg font-semibold">Menunggu Persetujuan ({pendingProjects.length})</h2>
             <PaginatedProjectGrid
@@ -1162,7 +1180,8 @@ useEffect(() => {
                   showAdminNote={false}
                   compact
                   editRequestCount={getCount(project.id).total}
-                  onClick={isSuperAdmin ? () => setEvaluationProject(project) : undefined}
+                  onClick={isSuperAdmin ? () => setEvaluationProject(project)
+                    : canEditSubmission(project, user?.id) ? () => navigate(`/edit/${project.id}`) : undefined}
                 />
               )}
             />
@@ -1227,11 +1246,13 @@ useEffect(() => {
       />
 
       <ProjectEvaluationDialog
+        key={evaluationProject?.id}
         project={evaluationProject}
         open={!!evaluationProject}
         onClose={() => setEvaluationProject(null)}
         onPriorityDecision={handleEvaluationPriorityDecision}
         onRevision={handleEvaluationRevision}
+        onReviewChange={updateReviewState}
       />
     </SimpleLayout>
   );

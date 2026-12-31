@@ -1,3 +1,4 @@
+import { ProjectSubmissionStatus } from '@/components/project/ProjectSubmissionStatus';
 import { format, parseISO } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
 import { useNavigate } from 'react-router-dom';
@@ -125,10 +126,19 @@ export function ProjectCard({ project, showAdminNote = true, compact = false, ed
         isClickable && "cursor-pointer hover:shadow-md hover:border-primary/30",
         compact && "aspect-square flex flex-col"
       )}
-      onClick={handleClick}
+      onClick={isClickable ? handleClick : undefined}
+      role={isClickable ? 'button' : undefined}
+      tabIndex={isClickable ? 0 : undefined}
+      onKeyDown={isClickable ? event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          handleClick();
+        }
+      } : undefined}
     >
       <CardHeader className={cn("pb-2", compact && "flex-shrink-0")}>
         <div className="flex flex-wrap items-center gap-2 mb-2">
+          <ProjectSubmissionStatus project={project} />
           {project.master_proyek && (
             <Badge variant="secondary" className="text-xs font-semibold">
               <FolderKanban className="w-3 h-3 mr-1" />

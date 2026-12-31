@@ -1,4 +1,5 @@
 import { getStartingTaskProgress } from '@/lib/taskProgress';
+import { sendProjectReviewNotification } from '@/lib/projectEvaluationActions';
 import { compareWbs } from '@/lib/timeline';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -17,11 +18,11 @@ import {
 import type { Urgency, Impact, EffortScore, Quadrant } from '@/lib/priorityMatrix';
 import { useAuth } from './useAuth';
 import { useToast } from './use-toast';
-import { Json } from '@/integrations/supabase/types';
+import { Json, TablesUpdate } from '@/integrations/supabase/types';
 import type { SopAssessmentDecisionPayload } from '@/types/sopPriority2026';
 import { SOP_METHOD_VERSION } from '@/lib/sopPriority2026';
 
-export function useProjects() {
+export function useProjects({ pollReviews = false } = {}) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
@@ -90,6 +91,7 @@ export function useProjects() {
           master_proyek_id: p.master_proyek_id || undefined,
           master_proyek: p.master_proyek || undefined,
           attachment_url: p.attachment_url || undefined,
+          review_started_at: p.review_started_at,
           progress_status: (p.progress_status as ProjectProgressStatus) || 'in_progress',
           kanban_order: row.kanban_order ?? null,
           urgency: row.urgency || undefined,
@@ -136,6 +138,71 @@ export function useProjects() {
   useEffect(() => {
     fetchProjects();
   }, [fetchProjects]);
+
+  useEffect(() => {
+    if (!pollReviews || !user || loading) return;
+    const pending = projects.filter(project => project.status === 'pending');
+    if (!pending.length) return;
+
+    let timer: number;
+    let stopped = false;
+    let checking = false;
+    const controller = new AbortController();
+
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (!stopped && !checking && document.visibilityState === 'visible') {
+        timer = window.setTimeout(checkReviews, 15_000);
+      }
+    };
+
+    async function checkReviews() {
+      if (stopped || checking || document.visibilityState !== 'visible') return;
+      checking = true;
+      try {
+        // One lightweight query for all pending projects visible under RLS.
+        const { data, error } = await supabase.from('projects')
+          .select('id, review_started_at, updated_at, current_priority_assessment_id')
+          .eq('status', 'pending')
+          .abortSignal(controller.signal);
+
+        if (stopped || error || !data) return;
+        const rows = new Map(data.map(row => [row.id, row]));
+        const changes = new Map<string, typeof data[number]>();
+        for (const project of pending) {
+          const row = rows.get(project.id);
+          // A decision can leave the project pending (gated). Reload its snapshot too.
+          if (!row || row.current_priority_assessment_id !== project.current_priority_assessment_id
+            || (row.updated_at !== project.updated_at && row.review_started_at === project.review_started_at)) {
+            await fetchProjects();
+            return;
+          }
+          if (row.review_started_at !== project.review_started_at) changes.set(project.id, row);
+        }
+
+        if (changes.size) {
+          setProjects(current => current === projects
+            ? current.map(project => {
+                const row = changes.get(project.id);
+                return row ? { ...project, review_started_at: row.review_started_at, updated_at: row.updated_at } : project;
+              })
+            : current);
+        }
+      } finally {
+        checking = false;
+        schedule();
+      }
+    }
+
+    schedule();
+    document.addEventListener('visibilitychange', schedule);
+    return () => {
+      stopped = true;
+      controller.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', schedule);
+    };
+  }, [pollReviews, user, loading, projects, fetchProjects]);
 
   const addProject = async (projectData: {
     title: string;
@@ -211,13 +278,14 @@ export function useProjects() {
   const updateProjectStatus = async (
     projectId: string, 
     status: ProjectStatus, 
-    adminNote?: string
+    adminNote?: string,
+    reviewStartedAt?: string
   ) => {
     try {
       // Fetch project details for notification
       const project = projects.find(p => p.id === projectId);
       
-      const updateData: Record<string, unknown> = { status };
+      const updateData: TablesUpdate<'projects'> = { status };
       if (adminNote !== undefined) {
         updateData.admin_note = adminNote;
       }
@@ -225,10 +293,12 @@ export function useProjects() {
         updateData.update_requested = false;
       }
 
-      const { error } = await supabase
+      const query = supabase
         .from('projects')
         .update(updateData)
         .eq('id', projectId);
+      if (reviewStartedAt) query.eq('status', 'pending').eq('review_started_at', reviewStartedAt);
+      const { error } = await query.select('id').single();
 
       if (error) throw error;
 
@@ -331,44 +401,31 @@ export function useProjects() {
     }
   };
 
-  const resubmitProject = async (projectId: string, updates: {
+  const resubmitProject = async (project: Project, updates: {
     title: string;
     description: string;
     unit: string;
-    priority?: ProjectPriority;
     start_date: string;
     end_date: string;
+    attachment_url?: string | null;
   }) => {
-    try {
-      const existingProject = projects.find((project) => project.id === projectId);
-      if (existingProject?.current_priority_assessment_id) {
-        toast({
-          title: 'Pengajuan Sudah Diputuskan',
-          description: 'Proyek dengan snapshot Tier 2 tidak dapat dikirim ulang melalui alur revisi proposal.',
-          variant: 'destructive',
-        });
-        return { success: false };
-      }
+    const { error } = await supabase.rpc('edit_unreviewed_submission', {
+      _project_id: project.id,
+      _updated_at: project.updated_at,
+      _title: updates.title,
+      _description: updates.description,
+      _unit: updates.unit,
+      _start_date: updates.start_date,
+      _end_date: updates.end_date,
+      ...(updates.attachment_url !== undefined && {
+        _change_attachment: true,
+        _attachment_url: updates.attachment_url,
+      }),
+    });
 
-      const { error } = await supabase
-        .from('projects')
-        .update({
-          ...updates,
-          status: 'pending',
-          admin_note: null,
-        })
-        .eq('id', projectId);
-
-      if (error) throw error;
-
-      await fetchProjects();
-      return { success: true };
-    } catch (error) {
-      if (import.meta.env.DEV) {
-        console.error('Error resubmitting project:', error);
-      }
-      return { success: false };
-    }
+    if (error) return { success: false, error: error.message, code: error.code };
+    await fetchProjects();
+    return { success: true };
   };
 
   // Keputusan pengaju atas proyek yang ditunda ('deprioritized'):
@@ -423,7 +480,7 @@ export function useProjects() {
         _edited_project: editedData as unknown as Json,
         _technical_notes: technicalNotes || null,
         _intake_snapshot: {},
-        _governance_snapshot: {},
+        _governance_snapshot: payload.reviewStartedAt ? { review_started_at: payload.reviewStartedAt } : {},
         _method_version: SOP_METHOD_VERSION,
       });
 
@@ -552,8 +609,48 @@ export function useProjects() {
     }
   };
 
+  const updateReviewState = async (projectId: string, expected: string | null, updatedAt: string) => {
+    const query = supabase.from('projects')
+      .update({ review_started_at: expected ? null : new Date().toISOString() })
+      .eq('id', projectId)
+      .eq('status', 'pending');
+    const { data, error } = await (expected
+      ? query.eq('review_started_at', expected)
+      : query.is('review_started_at', null).eq('updated_at', updatedAt))
+      .select('review_started_at, updated_at')
+      .maybeSingle();
+
+    if (error || !data) {
+      if (!error) await fetchProjects();
+      toast({
+        title: 'Status review gagal diperbarui',
+        description: error?.message || 'Status proyek sudah berubah. Buka kembali Form Keputusan.',
+        variant: 'destructive',
+      });
+      return undefined;
+    }
+
+    setProjects(current => current.map(project => project.id === projectId
+      ? { ...project, review_started_at: data.review_started_at, updated_at: data.updated_at }
+      : project));
+    if (!expected && data.review_started_at) {
+      void sendProjectReviewNotification(projectId, data.review_started_at).then(result => {
+        if (result.status === 'sent') return;
+        toast({
+          title: result.status === 'in_app_only' ? 'Notifikasi In-app Terkirim' : 'Notifikasi Review Gagal',
+          description: result.status === 'in_app_only'
+            ? 'Email pemberitahuan review belum berhasil dikirim.'
+            : result.detail,
+          variant: 'destructive',
+        });
+      });
+    }
+    return data.review_started_at;
+  };
+
   return {
     projects,
+    updateReviewState,
     loading,
     addProject,
     updateProjectStatus,

@@ -145,6 +145,7 @@ export interface Project {
   priority_note?: string | null;
   priority_set_by?: string | null;
   priority_set_at?: string | null;
+  review_started_at?: string | null;
   current_priority_assessment_id?: string | null;
   current_priority_assessment?: ProjectPriorityAssessment | null;
   // Tanggal tindak lanjut HTO untuk proyek yang diputuskan Ditunda; disalin ke

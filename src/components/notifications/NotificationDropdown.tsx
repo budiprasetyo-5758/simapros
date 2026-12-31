@@ -45,6 +45,7 @@ export function NotificationDropdown() {
       case 'edit_request_rejected':
         return <X className="h-4 w-4 text-destructive" />;
       case 'proposal_revision':
+      case 'proposal_under_review':
         return <Bell className="h-4 w-4 text-blue-600" />;
       case 'deadline_warning':
       case 'task_overdue':

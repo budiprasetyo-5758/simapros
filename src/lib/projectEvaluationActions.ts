@@ -1,3 +1,4 @@
+import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { finalDecisionConfig } from '@/lib/priorityScoring';
 import type { Project, ProjectStatus } from '@/types/project';
@@ -9,6 +10,34 @@ type EvaluationNotificationType =
   | 'proposal_revision'
   | 'priority_decision_required';
 
+export async function sendProjectReviewNotification(projectId: string, reviewStartedAt: string) {
+  try {
+    const { data, error } = await supabase.functions.invoke('send-notification', {
+      body: { type: 'proposal_under_review', projectId, reviewStartedAt },
+    });
+    if (error) throw error;
+    return { status: data?.emailSent ? 'sent' : 'in_app_only' } as const;
+  } catch (error) {
+    console.error('Error sending review notification:', error);
+    let detail = 'Status review tersimpan. Periksa log Edge Function send-notification.';
+    if (error instanceof FunctionsHttpError) {
+      const response = error.context as Response;
+      const body = await response.json().catch(() => null);
+      console.error('Review notification response:', response.status, body);
+      if (response.status === 404 || body?.error === 'userId is required for single-user notifications') {
+        detail = 'Versi terbaru Edge Function send-notification perlu diterbitkan di Supabase.';
+      } else if (response.status === 401) {
+        detail = 'Sesi evaluator ditolak saat mengirim notifikasi. Silakan masuk kembali.';
+      } else if (response.status === 403) {
+        detail = 'Layanan notifikasi tidak mengenali sesi ini sebagai Super Admin.';
+      } else if (response.status === 409) {
+        detail = 'Status review sudah berubah sebelum notifikasi sempat dikirim.';
+      }
+    }
+    return { status: 'failed', detail } as const;
+  }
+}
+
 interface EvaluationActionDeps {
   projects: Project[];
   recordPriorityAssessment: (
@@ -19,6 +48,7 @@ interface EvaluationActionDeps {
     projectId: string,
     status: ProjectStatus,
     adminNote?: string,
+    reviewStartedAt?: string,
   ) => Promise<{ success: boolean }>;
   toast: (opts: {
     title: string;
@@ -109,9 +139,9 @@ export function createProjectEvaluationHandlers({
     return true;
   };
 
-  const handleRevision = async (projectId: string, revisionNote: string): Promise<boolean> => {
+  const handleRevision = async (projectId: string, revisionNote: string, reviewStartedAt: string): Promise<boolean> => {
     const project = projects.find((p) => p.id === projectId);
-    const result = await updateProjectStatus(projectId, 'revision' as ProjectStatus, revisionNote);
+    const result = await updateProjectStatus(projectId, 'revision', revisionNote, reviewStartedAt);
 
     if (result.success) {
       if (project) {

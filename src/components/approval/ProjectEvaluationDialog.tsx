@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { CheckCircle, Edit3, FileText, Calendar, Building2, User, AlertCircle, Paperclip, ExternalLink, Send, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,6 +26,8 @@ import type {
   SopAssessmentDecisionPayload,
   SopAssessmentDraft,
 } from '@/types/sopPriority2026';
+import { ConfirmChangeDialog } from '@/components/project/ConfirmChangeDialog';
+import { useAuth } from '@/hooks/useAuth';
 import { usePicOptions } from '@/hooks/usePicOptions';
 import { format, parseISO } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
@@ -36,7 +38,8 @@ interface ProjectEvaluationDialogProps {
   open: boolean;
   onClose: () => void;
   onPriorityDecision: (projectId: string, payload: SopAssessmentDecisionPayload) => Promise<boolean>;
-  onRevision: (projectId: string, revisionNote: string) => Promise<boolean>;
+  onReviewChange: (projectId: string, expected: string | null, updatedAt: string) => Promise<string | null | undefined>;
+  onRevision: (projectId: string, revisionNote: string, reviewStartedAt: string) => Promise<boolean>;
 }
 
 const priorityDbConfig: Record<ProjectPriority, { label: string; className: string }> = {
@@ -52,9 +55,16 @@ export function ProjectEvaluationDialog({
   onClose,
   onPriorityDecision,
   onRevision,
+  onReviewChange,
 }: ProjectEvaluationDialogProps) {
   const [activeTab, setActiveTab] = useState<'review' | 'edit' | 'action'>('review');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const { user } = useAuth();
+  const [reviewStartedAt, setReviewStartedAt] = useState<string | null>(null);
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [reviewFailed, setReviewFailed] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const reviewRequest = useRef(false);
   const { activePicOptions } = usePicOptions('project');
   
   // Edited form state
@@ -79,6 +89,9 @@ export function ProjectEvaluationDialog({
   // Track if data was edited
   const [hasEdits, setHasEdits] = useState(false);
 
+  const draftPrefix = user && project ? `simapros-review:${user.id}:${project.id}:` : null;
+  const draftKey = draftPrefix && reviewStartedAt ? draftPrefix + reviewStartedAt : null;
+
   // Reset form when project changes
   useEffect(() => {
     if (project) {
@@ -99,8 +112,96 @@ export function ProjectEvaluationDialog({
       setProposedEndDate(project.proposed_end_date || project.end_date || '');
       setHasEdits(false);
       setActiveTab('review');
+      setReviewFailed(false);
+      setReviewStartedAt(project.review_started_at ?? null);
+      if (draftPrefix && project.review_started_at) {
+        try {
+          const saved = sessionStorage.getItem(draftPrefix + project.review_started_at);
+          if (saved) {
+            const draft = JSON.parse(saved);
+            setEditedTitle(draft.editedTitle);
+            setEditedDescription(draft.editedDescription);
+            setEditedUnit(draft.editedUnit);
+            setEditedStartDate(draft.editedStartDate);
+            setEditedEndDate(draft.editedEndDate);
+            setSelectedPic(draft.selectedPic);
+            setTechnicalNotes(draft.technicalNotes);
+            setRevisionNote(draft.revisionNote);
+            setAssessment(draft.assessment);
+            setFinalDecision(draft.finalDecision);
+            setFinalDecisionNote(draft.finalDecisionNote);
+            setOverrideReason(draft.overrideReason);
+            setPriorityNote(draft.priorityNote);
+            setProposedStartDate(draft.proposedStartDate);
+            setProposedEndDate(draft.proposedEndDate);
+          }
+        } catch {
+          // Storage may be unavailable in this browser session.
+        }
+      }
     }
-  }, [project]);
+  }, [project, draftPrefix]);
+
+  useEffect(() => {
+    if (!draftKey) return;
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify({
+        editedTitle, editedDescription, editedUnit, editedStartDate, editedEndDate,
+        selectedPic, technicalNotes, revisionNote, assessment, finalDecision,
+        finalDecisionNote, overrideReason, priorityNote, proposedStartDate, proposedEndDate,
+      }));
+    } catch {
+      // Review status is still stored in the database.
+    }
+  }, [
+    draftKey, editedTitle, editedDescription, editedUnit, editedStartDate, editedEndDate,
+    selectedPic, technicalNotes, revisionNote, assessment, finalDecision,
+    finalDecisionNote, overrideReason, priorityNote, proposedStartDate, proposedEndDate,
+  ]);
+
+  const changeReview = async (expected: string | null) => {
+    if (!project || project.status !== 'pending' || reviewRequest.current) return false;
+    reviewRequest.current = true;
+    setReviewSaving(true);
+    try {
+      const timestamp = await onReviewChange(project.id, expected, project.updated_at);
+      if (timestamp === undefined) {
+        if (!expected) setReviewFailed(true);
+        return false;
+      }
+      setReviewStartedAt(timestamp);
+      setReviewFailed(false);
+      return true;
+    } finally {
+      reviewRequest.current = false;
+      setReviewSaving(false);
+    }
+  };
+
+  const editReview = (change: () => void) => {
+    change();
+    if (!reviewStartedAt) void changeReview(null);
+  };
+
+  const clearReviewDraft = () => {
+    if (!draftKey) return;
+    try {
+      sessionStorage.removeItem(draftKey);
+    } catch {
+      // Closing the review does not depend on browser storage.
+    }
+  };
+
+  const handleCancelReview = async () => {
+    if (reviewStartedAt && await changeReview(reviewStartedAt)) {
+      clearReviewDraft();
+      onClose();
+    }
+  };
+
+  const handleClose = () => {
+    if (!isSubmitting && !reviewRequest.current) onClose();
+  };
 
   // Track changes
   useEffect(() => {
@@ -134,15 +235,21 @@ export function ProjectEvaluationDialog({
     ),
   );
 
-  useEffect(() => {
-    if (recommendedDecision) {
-      setFinalDecision(recommendedDecision);
-      setOverrideReason('');
-    }
-  }, [recommendedDecision]);
+  const handleAssessmentChange = (next: SopAssessmentDraft) => {
+    editReview(() => {
+      setAssessment(next);
+      const recommendation = calculateSopAssessment(next).recommendation;
+      if (recommendation && recommendation !== assessmentResult.recommendation) {
+        setFinalDecision(mapSopRecommendationToFinalDecision(recommendation));
+        setOverrideReason('');
+      }
+    });
+  };
+
+  const reviewBlocked = reviewSaving || (project?.status === 'pending' && !reviewStartedAt);
 
   const handlePriorityDecision = async () => {
-    if (!project || !finalDecision || validationErrors.length) return;
+    if (!project || reviewBlocked || !finalDecision || validationErrors.length) return;
     if (needsExecutionPic && !selectedPic) return;
     if (projectDatesInvalid || deferredDatesInvalid) return;
     if (!finalDecisionNote.trim()) return;
@@ -162,6 +269,7 @@ export function ProjectEvaluationDialog({
     setIsSubmitting(true);
     try {
       const saved = await onPriorityDecision(project.id, {
+        reviewStartedAt,
         assessment: submission,
         editedData: {
           title: editedTitle,
@@ -173,18 +281,24 @@ export function ProjectEvaluationDialog({
         },
         technicalNotes,
       });
-      if (saved) onClose();
+      if (saved) {
+        clearReviewDraft();
+        onClose();
+      }
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleRevision = async () => {
-    if (!project || !revisionNote.trim()) return;
+    if (!project || !reviewStartedAt || reviewBlocked || !revisionNote.trim()) return;
     setIsSubmitting(true);
     try {
-      const saved = await onRevision(project.id, revisionNote);
-      if (saved) onClose();
+      const saved = await onRevision(project.id, revisionNote, reviewStartedAt);
+      if (saved) {
+        clearReviewDraft();
+        onClose();
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -199,7 +313,7 @@ export function ProjectEvaluationDialog({
   if (!project) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
+    <Dialog open={open} onOpenChange={nextOpen => { if (!nextOpen) handleClose(); }}>
       <DialogContent className="max-w-7xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl">
@@ -332,7 +446,7 @@ export function ProjectEvaluationDialog({
                   <Input
                     id="edit-title"
                     value={editedTitle}
-                    onChange={(e) => setEditedTitle(e.target.value)}
+                    onChange={(e) => editReview(() => setEditedTitle(e.target.value))}
                     className="mt-1"
                   />
                 </div>
@@ -342,14 +456,14 @@ export function ProjectEvaluationDialog({
                   <Input
                     id="edit-unit"
                     value={editedUnit}
-                    onChange={(e) => setEditedUnit(e.target.value)}
+                    onChange={(e) => editReview(() => setEditedUnit(e.target.value))}
                     className="mt-1"
                   />
                 </div>
 
                 <div>
                   <Label htmlFor="edit-pic">PIC (Person In Charge) *</Label>
-                  <Select value={selectedPic} onValueChange={setSelectedPic}>
+                  <Select value={selectedPic} onValueChange={pic => editReview(() => setSelectedPic(pic))}>
                     <SelectTrigger className={cn('mt-1', needsExecutionPic && !selectedPic && 'border-destructive')}>
                       <SelectValue placeholder="Pilih PIC" />
                     </SelectTrigger>
@@ -370,7 +484,7 @@ export function ProjectEvaluationDialog({
                     id="edit-start"
                     type="date"
                     value={editedStartDate}
-                    onChange={(e) => setEditedStartDate(e.target.value)}
+                    onChange={(e) => editReview(() => setEditedStartDate(e.target.value))}
                     className="mt-1"
                   />
                 </div>
@@ -381,7 +495,7 @@ export function ProjectEvaluationDialog({
                     id="edit-end"
                     type="date"
                     value={editedEndDate}
-                    onChange={(e) => setEditedEndDate(e.target.value)}
+                    onChange={(e) => editReview(() => setEditedEndDate(e.target.value))}
                     className="mt-1"
                   />
                 </div>
@@ -391,7 +505,7 @@ export function ProjectEvaluationDialog({
                   <Textarea
                     id="edit-description"
                     value={editedDescription}
-                    onChange={(e) => setEditedDescription(e.target.value)}
+                    onChange={(e) => editReview(() => setEditedDescription(e.target.value))}
                     rows={5}
                     className="mt-1"
                     placeholder="Ubah deskripsi menjadi lebih teknis dan detail untuk tim eksekutor..."
@@ -403,7 +517,7 @@ export function ProjectEvaluationDialog({
                   <Textarea
                     id="technical-notes"
                     value={technicalNotes}
-                    onChange={(e) => setTechnicalNotes(e.target.value)}
+                    onChange={(e) => editReview(() => setTechnicalNotes(e.target.value))}
                     rows={3}
                     className="mt-1"
                     placeholder="Tambahkan catatan atau instruksi khusus untuk tim eksekutor..."
@@ -437,13 +551,13 @@ export function ProjectEvaluationDialog({
               </div>
             </div>
 
-            <SopMandatoryGateSelector value={assessment} onChange={setAssessment} disabled={isSubmitting} />
+            <SopMandatoryGateSelector value={assessment} onChange={handleAssessmentChange} disabled={isSubmitting} />
 
             {/* Tahap 2 hanya muncul bila Tahap 1 tidak menghasilkan MANDATORY.
                 Menampilkannya tetap akan mengundang pengisian skor yang tidak
                 pernah dipakai menghitung apa pun. */}
             {!assessmentResult.isMandatory && (
-              <SopPriorityScoringSelector value={assessment} onChange={setAssessment} disabled={isSubmitting} />
+              <SopPriorityScoringSelector value={assessment} onChange={handleAssessmentChange} disabled={isSubmitting} />
             )}
 
             <div className="rounded-xl border border-border p-4 space-y-4">
@@ -476,7 +590,7 @@ export function ProjectEvaluationDialog({
                     variant="outline"
                     disabled={isSubmitting || validationErrors.length > 0}
                     aria-pressed={finalDecision === decision}
-                    onClick={() => setFinalDecision(decision)}
+                    onClick={() => editReview(() => setFinalDecision(decision))}
                     className={cn(
                       'h-auto min-h-20 items-start justify-start whitespace-normal p-3 text-left',
                       finalDecision === decision && 'border-primary bg-primary/5 ring-2 ring-primary/20',
@@ -497,7 +611,7 @@ export function ProjectEvaluationDialog({
                 <Textarea
                   id="final-decision-note"
                   value={finalDecisionNote}
-                  onChange={(event) => setFinalDecisionNote(event.target.value)}
+                  onChange={(event) => editReview(() => setFinalDecisionNote(event.target.value))}
                   rows={3}
                   placeholder="Ringkas keputusan rapat, syarat yang ditetapkan, kapasitas, dependensi, atau periode pelaksanaan..."
                 />
@@ -509,7 +623,7 @@ export function ProjectEvaluationDialog({
                   <Textarea
                     id="override-reason"
                     value={overrideReason}
-                    onChange={(event) => setOverrideReason(event.target.value)}
+                    onChange={(event) => editReview(() => setOverrideReason(event.target.value))}
                     rows={3}
                     placeholder="Jelaskan data/kondisi yang membuat Steering Committee mengambil keputusan berbeda dari rekomendasi kalkulator..."
                   />
@@ -525,7 +639,7 @@ export function ProjectEvaluationDialog({
                         id="proposed-start"
                         type="date"
                         value={proposedStartDate}
-                        onChange={(event) => setProposedStartDate(event.target.value)}
+                        onChange={(event) => editReview(() => setProposedStartDate(event.target.value))}
                         className="mt-1"
                       />
                     </div>
@@ -535,7 +649,7 @@ export function ProjectEvaluationDialog({
                         id="proposed-end"
                         type="date"
                         value={proposedEndDate}
-                        onChange={(event) => setProposedEndDate(event.target.value)}
+                        onChange={(event) => editReview(() => setProposedEndDate(event.target.value))}
                         className="mt-1"
                       />
                     </div>
@@ -545,7 +659,7 @@ export function ProjectEvaluationDialog({
                     <Textarea
                       id="priority-note"
                       value={priorityNote}
-                      onChange={(event) => setPriorityNote(event.target.value)}
+                      onChange={(event) => editReview(() => setPriorityNote(event.target.value))}
                       rows={3}
                       className="mt-1"
                       placeholder="Jelaskan alasan penundaan, dependensi, syarat peninjauan ulang, dan usulan jadwal..."
@@ -566,7 +680,7 @@ export function ProjectEvaluationDialog({
               <Button
                 onClick={handlePriorityDecision}
                 disabled={
-                  isSubmitting ||
+                  isSubmitting || reviewBlocked ||
                   validationErrors.length > 0 ||
                   !finalDecision ||
                   !finalDecisionNote.trim() ||
@@ -612,12 +726,12 @@ export function ProjectEvaluationDialog({
               <Textarea
                 placeholder="Jelaskan apa yang perlu diperbaiki oleh pengaju..."
                 value={revisionNote}
-                onChange={(e) => setRevisionNote(e.target.value)}
+                onChange={(e) => editReview(() => setRevisionNote(e.target.value))}
                 rows={3}
               />
               <Button 
                 onClick={handleRevision}
-                disabled={isSubmitting || !revisionNote.trim()}
+                disabled={isSubmitting || reviewBlocked || !revisionNote.trim()}
                 variant="outline"
                 className="text-revision border-revision/30 hover:bg-revision/10 w-full gap-2"
               >
@@ -630,10 +744,27 @@ export function ProjectEvaluationDialog({
         </Tabs>
 
         <DialogFooter className="mt-4">
-          <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
+          {reviewFailed && (
+            <Button variant="outline" onClick={() => void changeReview(null)} disabled={reviewSaving}>
+              Coba Mulai Review Lagi
+            </Button>
+          )}
+          {reviewStartedAt && project.status === 'pending' && (
+            <Button variant="outline" onClick={() => setConfirmCancel(true)} disabled={isSubmitting || reviewSaving}>
+              Batalkan Review
+            </Button>
+          )}
+          <Button variant="outline" onClick={handleClose} disabled={isSubmitting || reviewSaving}>
             Tutup
           </Button>
         </DialogFooter>
+        <ConfirmChangeDialog
+          open={confirmCancel}
+          onClose={() => setConfirmCancel(false)}
+          onConfirm={() => void handleCancelReview()}
+          title="Batalkan review?"
+          description="Draft review pada sesi ini akan dibuang dan status review aktif akan dihapus."
+        />
       </DialogContent>
     </Dialog>
   );

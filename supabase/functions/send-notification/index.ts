@@ -10,10 +10,11 @@ const corsHeaders = {
 };
 
 interface NotificationRequest {
-  type: 'proposal_approved' | 'proposal_rejected' | 'proposal_revision' | 'deadline_warning' | 'task_overdue' | 'edit_request_approved' | 'edit_request_rejected' | 'no_progress_reminder' | 'pending_too_long' | 'monev_summary' | 'new_meeting' | 'meeting_reminder' | 'priority_decision_required' | 'priority_accepted' | 'priority_withdrawn';
+  type: 'proposal_approved' | 'proposal_rejected' | 'proposal_revision' | 'proposal_under_review' | 'deadline_warning' | 'task_overdue' | 'edit_request_approved' | 'edit_request_rejected' | 'no_progress_reminder' | 'pending_too_long' | 'monev_summary' | 'new_meeting' | 'meeting_reminder' | 'priority_decision_required' | 'priority_accepted' | 'priority_withdrawn';
   userId?: string;
   projectId?: string;
   projectTitle?: string;
+  reviewStartedAt?: string;
   taskName?: string;
   daysRemaining?: number;
   adminNote?: string;
@@ -26,8 +27,21 @@ interface NotificationRequest {
   notifySuperAdmins?: boolean;
 }
 
+const escapeHtml = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
 const getNotificationContent = (req: NotificationRequest) => {
   switch (req.type) {
+    case 'proposal_under_review':
+      return {
+        title: 'Proposal Sedang Direview',
+        message: `Evaluasi proposal "${req.projectTitle}" telah dimulai. Pantau status pengajuan di SIMAPROS.`,
+        emailSubject: `[Sedang Direview] Proposal: ${req.projectTitle}`,
+        emailBody: `
+          <h2>Proposal Sedang Direview</h2>
+          <p>Evaluasi proposal <strong>"${escapeHtml(req.projectTitle ?? '')}"</strong> telah dimulai.</p>
+          <p>Silakan masuk ke SIMAPROS untuk memantau status pengajuan Anda.</p>
+        `,
+      };
     case 'proposal_approved':
       return {
         title: '🎉 Proposal Disetujui',
@@ -247,7 +261,45 @@ const handler = async (req: Request): Promise<Response> => {
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    const notificationReq: NotificationRequest = await req.json();
+    let notificationReq: NotificationRequest = await req.json();
+    if (notificationReq.type === 'proposal_under_review') {
+      const jsonHeaders = { "Content-Type": "application/json", ...corsHeaders };
+      const accessToken = req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
+      if (!accessToken) {
+        return new Response(JSON.stringify({ error: 'Authentication required' }), { status: 401, headers: jsonHeaders });
+      }
+
+      const { data: { user }, error: authError } = await supabase.auth.getUser(accessToken);
+      if (authError || !user) {
+        return new Response(JSON.stringify({ error: 'Authentication required' }), { status: 401, headers: jsonHeaders });
+      }
+
+      const { data: role, error: roleError } = await supabase
+        .from('user_roles').select('user_id').eq('user_id', user.id).eq('role', 'super_admin').maybeSingle();
+      if (roleError) throw roleError;
+      if (!role) {
+        return new Response(JSON.stringify({ error: 'Super Admin access required' }), { status: 403, headers: jsonHeaders });
+      }
+
+      const { projectId, reviewStartedAt } = notificationReq;
+      if (!projectId || !reviewStartedAt) {
+        return new Response(JSON.stringify({ error: 'Review details required' }), { status: 400, headers: jsonHeaders });
+      }
+
+      const { data: project, error: projectError } = await supabase
+        .from('projects').select('title, requester_id')
+        .eq('id', projectId).eq('status', 'pending').eq('review_started_at', reviewStartedAt)
+        .maybeSingle();
+      if (projectError) throw projectError;
+      if (!project) {
+        return new Response(JSON.stringify({ error: 'Review is no longer active' }), { status: 409, headers: jsonHeaders });
+      }
+
+      notificationReq = {
+        type: 'proposal_under_review', projectId, projectTitle: project.title,
+        userId: project.requester_id, sendEmail: true,
+      };
+    }
     const content = getNotificationContent(notificationReq);
 
     // Handle super admin notifications (new_meeting, meeting_reminder)
@@ -361,6 +413,7 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     // 2. Send email if requested
+    let emailSent = false;
     if (notificationReq.sendEmail) {
       const { email: targetEmail, name } = await getUserGmail(supabase, notificationReq.userId);
 
@@ -383,7 +436,7 @@ const handler = async (req: Request): Promise<Response> => {
                 </style>
               </head>
               <body>
-                <p>Halo ${name || 'User'},</p>
+                <p>Halo ${escapeHtml(name || 'User')},</p>
                 ${content.emailBody}
                 <div class="footer">
                   <p>Email ini dikirim otomatis oleh SIMAPROS. Mohon tidak membalas email ini.</p>
@@ -392,6 +445,8 @@ const handler = async (req: Request): Promise<Response> => {
               </html>
             `,
           });
+          if (emailResponse.error) throw emailResponse.error;
+          emailSent = true;
           console.log("Email sent successfully to Gmail:", targetEmail, emailResponse);
         } catch (emailError) {
           console.error("Error sending email:", emailError);
@@ -400,7 +455,7 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     return new Response(
-      JSON.stringify({ success: true }),
+      JSON.stringify({ success: true, emailSent }),
       { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } }
     );
   } catch (error: any) {

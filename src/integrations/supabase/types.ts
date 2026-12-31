@@ -1165,6 +1165,7 @@ export type Database = {
           admin_note: string | null
           attachment_url: string | null
           created_at: string
+          review_started_at: string | null
           current_priority_assessment_id: string | null
           description: string
           end_date: string | null
@@ -1206,6 +1207,7 @@ export type Database = {
           admin_note?: string | null
           attachment_url?: string | null
           created_at?: string
+          review_started_at?: string | null
           current_priority_assessment_id?: string | null
           description: string
           end_date?: string | null
@@ -1247,6 +1249,7 @@ export type Database = {
           admin_note?: string | null
           attachment_url?: string | null
           created_at?: string
+          review_started_at?: string | null
           current_priority_assessment_id?: string | null
           description?: string
           end_date?: string | null
@@ -1530,6 +1533,20 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      edit_unreviewed_submission: {
+        Args: {
+          _project_id: string
+          _updated_at: string
+          _title: string
+          _description: string
+          _unit: string
+          _start_date: string
+          _end_date: string
+          _change_attachment?: boolean
+          _attachment_url?: string | null
+        }
+        Returns: undefined
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

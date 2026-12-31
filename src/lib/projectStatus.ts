@@ -27,3 +27,8 @@ export function isKnownProgressStatus(value: string | null | undefined): value i
 export function progressStatusOf(project: Pick<Project, 'progress_status'>): ProjectProgressStatus {
   return isKnownProgressStatus(project.progress_status) ? project.progress_status : 'in_progress';
 }
+
+export function canEditSubmission(project: Project, userId?: string) {
+  return project.requester_id === userId && !project.review_started_at
+    && (project.status === 'revision' || (project.status === 'pending' && !project.current_priority_assessment_id));
+}
